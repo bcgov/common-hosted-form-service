@@ -275,14 +275,14 @@ objects:
                   valueFrom:
                     secretKeyRef:
                       key: turnstile-site-key
-                      name: "chefs-${JOB_NAME}-turnstile"
-                      optional: true
+                      name: "${TURNSTILE_SECRET_NAME}"
+                      optional: ${{TURNSTILE_SECRET_OPTIONAL}}
                 - name: TURNSTILE_SECRET_KEY
                   valueFrom:
                     secretKeyRef:
                       key: turnstile-secret-key
-                      name: "chefs-${JOB_NAME}-turnstile"
-                      optional: true
+                      name: "${TURNSTILE_SECRET_NAME}"
+                      optional: ${{TURNSTILE_SECRET_OPTIONAL}}
                 - name: EVENTSTREAMSERVICE_USERNAME
                   valueFrom:
                     secretKeyRef:
@@ -374,6 +374,12 @@ parameters:
     description: The host the route will use to expose service outside cluster
     displayName: Route host
     required: true
+  - name: TURNSTILE_SECRET_NAME
+    description: Secret containing the Turnstile keys in the target namespace
+    value: chefs-master-turnstile
+  - name: TURNSTILE_SECRET_OPTIONAL
+    description: Whether the pod can start without Turnstile keys
+    value: "true"
   - name: TURNSTILE_ADDITIONAL_HOSTNAMES
     description: Comma-separated browser hostnames in addition to ROUTE_HOST
   - name: ROUTE_PATH
