@@ -70,8 +70,8 @@ runs:
         oc login --token="${OC_TOKEN}" --server="${OC_SERVER}" --insecure-skip-tls-verify
         oc project "${OC_NAMESPACE}"
 
-    - name: Prepare Turnstile Secret
-      id: turnstile-preflight
+    - name: Render Feature Flag ConfigMaps
+      id: feature-config
       shell: bash
       env:
         JOB_NAME: ${{ inputs.job_name }}
@@ -94,46 +94,10 @@ runs:
         ENABLED="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["items"][0]["data"]["FEATURES_TURNSTILE_ENABLED"])' < "${FEATURE_CONFIG}")"
         # Match the falsey values used by the backend feature service.
         case "${ENABLED,,}" in
-          ''|0|false|nada|nil|nay|nah|negative|no|none|nope|nul|null|nix|nyet|uh-uh|veto|zero) exit 0 ;;
-          *) SECRET_NAME="chefs-${JOB_NAME}-turnstile" ;;
+          ''|0|false|nada|nil|nay|nah|negative|no|none|nope|nul|null|nix|nyet|uh-uh|veto|zero) OPTIONAL=true ;;
+          *) OPTIONAL=false ;;
         esac
-
-        if [[ "${NAMESPACE_ENVIRONMENT}" == dev && "${JOB_NAME}" == pr-* ]]; then
-          EXISTING_SECRET="$(oc get --namespace "${NAMESPACE}" secret "${SECRET_NAME}" --ignore-not-found -o name)"
-          if [[ -z "${EXISTING_SECRET}" ]]; then
-            oc get --namespace "${NAMESPACE}" secret chefs-master-turnstile -o json |
-              python3 -c '
-        import json
-        import sys
-
-        source = json.load(sys.stdin)
-        keys = ("turnstile-site-key", "turnstile-secret-key")
-        data = source.get("data") or {}
-        for key in keys:
-            if not data.get(key):
-                sys.exit(f"::error::Secret chefs-master-turnstile requires a non-empty {key}.")
-        json.dump({
-            "apiVersion": "v1",
-            "kind": "Secret",
-            "metadata": {"name": sys.argv[1], "labels": {"app": sys.argv[2]}},
-            "type": "Opaque",
-            "data": {key: data[key] for key in keys},
-        }, sys.stdout)
-        ' "${SECRET_NAME}" "${ACRONYM}-${JOB_NAME}" |
-              oc create --namespace "${NAMESPACE}" -f -
-          fi
-        fi
-
-        for KEY in turnstile-site-key turnstile-secret-key; do
-          if ! VALUE="$(oc get --namespace "${NAMESPACE}" secret "${SECRET_NAME}" -o jsonpath="{.data.${KEY}}")"; then
-            echo "::error::Turnstile is enabled, but Secret ${SECRET_NAME} could not be read in ${NAMESPACE}."
-            exit 1
-          fi
-          if [[ -z "${VALUE}" ]]; then
-            echo "::error::Turnstile Secret ${SECRET_NAME} in ${NAMESPACE} requires a non-empty ${KEY}."
-            exit 1
-          fi
-        done
+        echo "turnstile_secret_optional=${OPTIONAL}" >> "${GITHUB_OUTPUT}"
 
     - name: Deploy Patroni Secret
       shell: bash
@@ -213,7 +177,7 @@ runs:
       shell: bash
       env:
         NAMESPACE: ${{ inputs.namespace_prefix }}-${{ inputs.namespace_environment }}
-        FEATURE_CONFIG: ${{ steps.turnstile-preflight.outputs.feature_config }}
+        FEATURE_CONFIG: ${{ steps.feature-config.outputs.feature_config }}
       run: |
         oc apply --namespace "${NAMESPACE}" -f "${FEATURE_CONFIG}"
 
@@ -231,10 +195,19 @@ runs:
       shell: bash
       env:
         NAMESPACE_ENVIRONMENT: ${{ inputs.namespace_environment }}
+        JOB_NAME: ${{ inputs.job_name }}
+        TURNSTILE_SECRET_OPTIONAL: ${{ steps.feature-config.outputs.turnstile_secret_optional }}
       run: |
-        turnstile_params=()
+        TURNSTILE_SECRET_NAME="chefs-${JOB_NAME}-turnstile"
+        if [[ "$NAMESPACE_ENVIRONMENT" == dev && "$JOB_NAME" == pr-* ]]; then
+          TURNSTILE_SECRET_NAME=chefs-master-turnstile
+        fi
+        turnstile_params=(
+          -p "TURNSTILE_SECRET_NAME=${TURNSTILE_SECRET_NAME}"
+          -p "TURNSTILE_SECRET_OPTIONAL=${TURNSTILE_SECRET_OPTIONAL}"
+        )
         if [[ "$NAMESPACE_ENVIRONMENT" == dev || "$NAMESPACE_ENVIRONMENT" == test ]]; then
-          turnstile_params=(-p "TURNSTILE_ADDITIONAL_HOSTNAMES=submit-${NAMESPACE_ENVIRONMENT}.api.gov.bc.ca")
+          turnstile_params+=(-p "TURNSTILE_ADDITIONAL_HOSTNAMES=submit-${NAMESPACE_ENVIRONMENT}.api.gov.bc.ca")
         fi
         if [[ "${{ inputs.job_name }}" == pr-* ]]; then
           oc process --namespace ${{ inputs.namespace_prefix }}-${{ inputs.namespace_environment }} -f openshift/app.deployment.yaml -p REPO_NAME=${{ inputs.app_name }} -p JOB_NAME=${{ inputs.job_name }} -p NAMESPACE=${{ inputs.namespace_prefix }}-${{ inputs.namespace_environment }} -p APP_NAME=${{ inputs.acronym }} -p IMAGE_TAG=sha-$(git rev-parse --short HEAD) -p ROUTE_HOST=${{ inputs.route_prefix }}-${{ inputs.namespace_environment }}.apps.silver.devops.gov.bc.ca -p ROUTE_PATH=${{ inputs.route_path }} "${turnstile_params[@]}" -o yaml | oc apply --namespace ${{ inputs.namespace_prefix }}-${{ inputs.namespace_environment }} -f -
