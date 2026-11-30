@@ -70,7 +70,7 @@ runs:
         oc login --token="${OC_TOKEN}" --server="${OC_SERVER}" --insecure-skip-tls-verify
         oc project "${OC_NAMESPACE}"
 
-    - name: Check Turnstile Secret
+    - name: Prepare Turnstile Secret
       id: turnstile-preflight
       shell: bash
       env:
@@ -97,6 +97,32 @@ runs:
           ''|0|false|nada|nil|nay|nah|negative|no|none|nope|nul|null|nix|nyet|uh-uh|veto|zero) exit 0 ;;
           *) SECRET_NAME="chefs-${JOB_NAME}-turnstile" ;;
         esac
+
+        if [[ "${NAMESPACE_ENVIRONMENT}" == dev && "${JOB_NAME}" == pr-* ]]; then
+          EXISTING_SECRET="$(oc get --namespace "${NAMESPACE}" secret "${SECRET_NAME}" --ignore-not-found -o name)"
+          if [[ -z "${EXISTING_SECRET}" ]]; then
+            oc get --namespace "${NAMESPACE}" secret chefs-master-turnstile -o json |
+              python3 -c '
+        import json
+        import sys
+
+        source = json.load(sys.stdin)
+        keys = ("turnstile-site-key", "turnstile-secret-key")
+        data = source.get("data") or {}
+        for key in keys:
+            if not data.get(key):
+                sys.exit(f"::error::Secret chefs-master-turnstile requires a non-empty {key}.")
+        json.dump({
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": sys.argv[1], "labels": {"app": sys.argv[2]}},
+            "type": "Opaque",
+            "data": {key: data[key] for key in keys},
+        }, sys.stdout)
+        ' "${SECRET_NAME}" "${ACRONYM}-${JOB_NAME}" |
+              oc create --namespace "${NAMESPACE}" -f -
+          fi
+        fi
 
         for KEY in turnstile-site-key turnstile-secret-key; do
           if ! VALUE="$(oc get --namespace "${NAMESPACE}" secret "${SECRET_NAME}" -o jsonpath="{.data.${KEY}}")"; then
