@@ -18,10 +18,6 @@ describe('_mergeEmailTemplate', () => {
 });
 
 describe('_sendEmailTemplate', () => {
-  const submission = {
-    confirmationId: 'abc',
-    id: '123',
-  };
   const configData = {
     assignmentNotificationEmail: 'a@b.com',
     body: {
@@ -45,7 +41,7 @@ describe('_sendEmailTemplate', () => {
     chesService.merge = jest.fn().mockReturnValue('sent');
     emailService._mergeEmailTemplate = jest.fn().mockReturnValue('merged');
 
-    const result = emailService._sendEmailTemplate('sendStatusAssigned', configData, submission, referer);
+    const result = emailService._sendEmailTemplate(configData, [{ to: ['a@b.com'] }]);
 
     expect(result).toBeTruthy();
     expect(chesService.merge).toBeCalledTimes(1);
@@ -55,7 +51,7 @@ describe('_sendEmailTemplate', () => {
     chesService.merge = jest.fn().mockReturnValue('sent');
     emailService._mergeEmailTemplate = jest.fn().mockReturnValue('merged');
 
-    const result = emailService._sendEmailTemplate('sendSubmissionConfirmation', configData, submission, referer);
+    const result = emailService._sendEmailTemplate(configData, [{ to: ['a@b.com'] }]);
 
     expect(result).toBeTruthy();
     expect(chesService.merge).toBeCalledTimes(1);
@@ -65,7 +61,7 @@ describe('_sendEmailTemplate', () => {
     chesService.merge = jest.fn().mockReturnValue('sent');
     emailService._mergeEmailTemplate = jest.fn().mockReturnValue('merged');
 
-    const result = emailService._sendEmailTemplate('sendSubmissionReceived', configData, submission, referer);
+    const result = emailService._sendEmailTemplate(configData, [{ to: ['a@b.com'] }]);
 
     expect(result).toBeTruthy();
     expect(chesService.merge).toBeCalledTimes(1);
