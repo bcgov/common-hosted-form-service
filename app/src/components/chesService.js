@@ -4,6 +4,8 @@ const AxiosService = require('./axiosService');
 const log = require('./log')(module.filename);
 
 const SERVICE = 'CHES';
+const MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 1000;
 
 class ChesService extends AxiosService {
   constructor() {
@@ -14,6 +16,17 @@ class ChesService extends AxiosService {
       apiUrl: config.get('serviceClient.commonServices.ches.endpoint'),
       serviceName: SERVICE,
       version: 'v1',
+    });
+    // Compressed CHES replies sometimes fail to decompress, leaving the send outcome unknown
+    this.axios.defaults.headers.common['Accept-Encoding'] = 'identity';
+    // Retry transient CHES 5xx errors with a growing delay before giving up
+    this.axios.interceptors.response.use(undefined, async (error) => {
+      const attempt = (error.config?._chesRetries ?? 0) + 1;
+      if (!(error.response?.status >= 500) || attempt > MAX_RETRIES) throw error;
+      log.warn(`${SERVICE} returned ${error.response.status} for ${error.config.url}; retry ${attempt} of ${MAX_RETRIES}`, { function: 'retry' });
+      error.config._chesRetries = attempt;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+      return this.axios(error.config);
     });
   }
 
@@ -128,7 +141,7 @@ class ChesService extends AxiosService {
       }
       throw new Problem(status, e.response.data);
     } else {
-      log.error(`Unknown error calling ${SERVICE}.${endpoint}: ${e.message}${msgId ? ' - messageID: ' + msgId : ''}`);
+      log.error(`Unknown error calling ${SERVICE}.${endpoint}: ${e.message} (code ${e.code})${msgId ? ' - messageID: ' + msgId : ''}`);
       throw new Problem(502, `Unknown ${SERVICE} Error`, { detail: e.message });
     }
   }
