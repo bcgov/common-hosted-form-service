@@ -133,20 +133,15 @@ describe('Form Designer', () => {
     cy.waitForLoad();
     cy.get('button[title="Switch to multiple submissions"]').click();
     cy.get('h1').contains('Select JSON file to upload').click();
-    let fileUploadInputField = cy.get('input[type=file]');
-    cy.get('input[type=file]').should('not.to.be.null');
-    fileUploadInputField.attachFile('test_schema.json');
-    cy.get('.v-alert__content').contains('Wrong json file format').should('be.visible');
+    cy.get('input[type="file"]').selectFile('fixtures/test_schema.json', { force: true });
+    cy.contains('.v-alert__content', 'Wrong json file format').should('be.visible');
     cy.get('h1').contains('Select JSON file to upload').click();
-    cy.get('input[type=file]').attachFile('test_submissions.json');
-    cy.wait(1000);
-    //Upload sucessful message
-    cy.get('.v-alert__content').contains('Your multiple draft upload has been successful!').should('be.visible');
-    cy.wait(1000);
+    cy.intercept('POST', '**/versions/*/multiSubmission').as('uploadDrafts');
+    cy.get('input[type="file"]').selectFile('fixtures/test_submissions.json', { force: true });
+    cy.wait('@uploadDrafts').its('response.statusCode').should('be.oneOf', [200, 201]);
+    cy.contains('p.success-text', 'Your multiple draft upload has been successful!').should('be.visible');
     //Verify download template link
     cy.get('i[class="mdi-download mdi v-icon notranslate v-theme--chefsTheme v-icon--size-default mr-1"]').should('exist');
-    //Verify Draft upload
-    cy.contains('p',' Your multiple draft upload has been successful!').should('exist');
     cy.get('.mt-6 > :nth-child(1) > .v-btn > .v-btn__content > span').click();
     //Verify draft uploaded
     cy.get('button[title="Edit This Draft"]').then($el => {

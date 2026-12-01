@@ -5,24 +5,18 @@ Cypress.Commands.add('checkA11yPage', () => {
   cy.get('body', { timeout: 10000 }).should('be.visible');
   cy.injectAxe();
 
-  cy.checkA11y(
-    null,
-    {
-      includedImpacts: ['critical', 'serious', 'moderate', 'minor'],
-      skipFailures: true,
-    },
-    (violations) => {
-      if (!violations) {
-        console.warn('No axe violations found');
-        return;
+  return cy.window({ log: false })
+    .then({ timeout: 30000 }, (win) => win.axe.run(win.document))
+    .then(({ violations }) => {
+      if (violations.length) {
+        Cypress.log({
+          name: 'a11y violation summary',
+          message: `${violations.length} accessibility violations detected`,
+        });
+        return cy.task('writeAxeReport', {
+          results: { violations },
+          filePath: 'axe-reports/report.json',
+        });
       }
-
-      // Call task to write axe report
-      cy.task('writeAxeReport', {
-        results: { violations }, // ✅ wrap in results object
-        filePath: 'axe-reports/report.json',
-      });
-    },
-    true
-  );
+    });
 });
