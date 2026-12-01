@@ -21,8 +21,9 @@ describe('Form Designer', () => {
 // Update manage form settings
     it('Login and call the existing form', () => {
     cy.viewport(1000, 1100);
+    cy.visit(`/${depEnv}`);
     cy.waitForLoad();
-    cy.visit(`/${depEnv}`); 
+    cy.get('#loginButton').should('be.visible');
     cy.checkA11yPage();
     cy.get('#logoutButton > .v-btn__content > span').should('not.exist');
     cy.get('#loginButton').click();
