@@ -233,11 +233,17 @@ const service = {
    */
   _sendEmailTemplate: async (configData, contexts) => {
     try {
+      // CHES rejects contexts with no recipients (e.g. Completed on an anonymous submission)
+      const addressed = contexts.filter((c) => c.to?.some(Boolean));
+      if (!addressed.length) {
+        log.info(`No recipients for "${configData.subject}"; skipping CHES send`, { function: '_sendEmailTemplate' });
+        return {};
+      }
       const mergedHtml = service._mergeEmailTemplate(configData.bodyTemplate);
       const data = {
         body: mergedHtml,
         bodyType: 'html',
-        contexts: contexts,
+        contexts: addressed,
         from: EmailProperties.FROM_EMAIL,
         subject: configData.subject,
         title: configData.title,
@@ -399,11 +405,7 @@ const service = {
   submissionReceived: async (formId, submissionId, body, referer, currentUser) => {
     try {
       const { configData, contexts } = await buildEmailTemplate(formId, submissionId, EmailTypes.SUBMISSION_RECEIVED, currentUser, { body });
-      if (contexts[0].to.length) {
-        return service._sendEmailTemplate(configData, contexts);
-      } else {
-        return {};
-      }
+      return service._sendEmailTemplate(configData, contexts);
     } catch (e) {
       log.error(e.message, {
         function: EmailTypes.SUBMISSION_RECEIVED,
