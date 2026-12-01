@@ -130,29 +130,36 @@ describe('Form Designer', () => {
     cy.viewport(1000, 1800);
     cy.waitForLoad();
     cy.readFile('cypress/fixtures/formId.json').then(({ formId }) => {
-    cy.visit(`/${depEnv}/form/manage?f=${formId}`);
-    cy.wait(2000);
-    cy.get(".mdi-list-box-outline").click();
-    //Advance search on Submissions page
-    cy.get('.v-btn__prepend > .mdi-magnify').click();
-    cy.contains('label', 'Search term')
-      .invoke('attr', 'for')
-       .then((id) => {
-        cy.get(`#${id}`).click().type('Nancy');
+    const submissionsPath = `**/forms/${formId}/submissions`;
+    const enterSearchTerm = (term) => {
+      cy.contains('label', 'Search term').invoke('attr', 'for').then((id) => {
+        cy.get(`#${id}`).clear().type(term);
       });
+    };
+
+    cy.visit(`/${depEnv}/form/manage?f=${formId}`);
+    cy.get('.mdi-list-box-outline').click();
+    cy.contains('button', 'Advanced Search').click();
+    enterSearchTerm('Nancy');
     cy.get('.v-card-text > .v-select > .v-input__control > .v-field > .v-field__append-inner > .mdi-menu-down').click();
-    cy.wait(1000);
-    cy.contains('simpletextfield').click({force: true});
+    cy.contains('.v-list-item', 'simpletextfield').click();
     cy.get('.v-card-text > .v-select > .v-input__control > .v-field > .v-field__append-inner').click();
-    cy.get('.v-card-text > .v-btn').click();
-    //Verify Submission table has only search results
-    cy.get('.v-data-table__tbody').contains('Nancy').should('be.visible');
-    cy.get('.v-data-table__tbody').contains('Edit uploaded draft').should('not.exist');
-    //Clear search results
-    cy.get('.v-btn--density-compact > .v-btn__content').click();
-    //Verify all submissions exist
-    cy.get('.v-data-table__tbody').contains('Edit uploaded draft').should('exist');
-    cy.get('.v-data-table__tbody').contains('Nancy').should('exist');
+    cy.intercept({ method: 'GET', pathname: submissionsPath, query: { searchEnabled: 'true' } }).as('searchSubmissions');
+    cy.contains('button', 'Apply Search').click();
+    cy.wait('@searchSubmissions').its('response.statusCode').should('eq', 200);
+    cy.contains('.submissions-table tbody tr', 'Nancy').should('be.visible');
+
+    cy.contains('button', 'Advanced Search').click();
+    enterSearchTerm('No matching Cypress submission');
+    cy.contains('button', 'Apply Search').click();
+    cy.wait('@searchSubmissions').its('response.statusCode').should('eq', 200);
+    cy.contains('.submissions-table tbody', 'There are no submissions for this form').should('be.visible');
+    cy.contains('.submissions-table tbody tr', 'Nancy').should('not.exist');
+
+    cy.intercept({ method: 'GET', pathname: submissionsPath, query: { searchEnabled: 'false' } }).as('clearSubmissionSearch');
+    cy.contains('button', /^\s*clear\s*$/i).click();
+    cy.wait('@clearSubmissionSearch').its('response.statusCode').should('eq', 200);
+    cy.contains('.submissions-table tbody tr', 'Nancy').should('be.visible');
     });
     //Delete form after test run
     cy.get('.mdi-cog').click();
