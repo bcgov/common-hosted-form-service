@@ -106,16 +106,16 @@ export const Ministries = Object.freeze([
   { id: 'CIRMO', text: 'trans.ministries.CIRMO' },
   { id: 'CITZ', text: 'trans.ministries.CITZ' },
   { id: 'CSBC', text: 'trans.ministries.CSBC' },
-  { id: 'ECS', text: 'trans.ministries.ECS' }, // Updated from EMLI
+  { id: 'ECS', text: 'trans.ministries.ECS' },
   { id: 'ECC', text: 'trans.ministries.ECC' },
-  { id: 'ENV', text: 'trans.ministries.ENV' }, // Updated text
+  { id: 'ENV', text: 'trans.ministries.ENV' },
   { id: 'FAP', text: 'trans.ministries.FAP' },
   { id: 'FIN', text: 'trans.ministries.FIN' },
   { id: 'FOR', text: 'trans.ministries.FOR' },
   { id: 'GCPE', text: 'trans.ministries.GCPE' },
   { id: 'GCRO', text: 'trans.ministries.GCRO' },
   { id: 'GSO', text: 'trans.ministries.GSO' },
-  { id: 'HMA', text: 'trans.ministries.HMA' }, // Added new
+  { id: 'HMA', text: 'trans.ministries.HMA' },
   { id: 'HLTH', text: 'trans.ministries.HLTH' },
   { id: 'IGRS', text: 'trans.ministries.IGRS' },
   { id: 'IRR', text: 'trans.ministries.IRR' },
@@ -131,7 +131,7 @@ export const Ministries = Object.freeze([
   { id: 'PT', text: 'trans.ministries.PT' },
   { id: 'SDPR', text: 'trans.ministries.SDPR' },
   { id: 'TB', text: 'trans.ministries.TB' },
-  { id: 'TRAN', text: 'trans.ministries.TRAN' }, // Updated from MOTI
+  { id: 'TRAN', text: 'trans.ministries.TRAN' },
   { id: 'WLRS', text: 'trans.ministries.WLRS' },
 ]);
 
