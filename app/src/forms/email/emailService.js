@@ -234,7 +234,7 @@ const service = {
   _sendEmailTemplate: async (configData, contexts) => {
     try {
       // CHES rejects untrimmed addresses and contexts with no recipients (e.g. Completed on an anonymous submission)
-      const addressed = contexts.map((c) => ({ ...c, to: c.to?.map((e) => e?.trim()).filter(Boolean) })).filter((c) => c.to?.length);
+      const addressed = contexts.map((c) => ({ ...c, to: c.to?.map((e) => (typeof e === 'string' ? e.trim() : e)).filter(Boolean) })).filter((c) => c.to?.length);
       if (!addressed.length) {
         log.info(`No recipients for "${configData.subject}"; skipping CHES send`, { function: '_sendEmailTemplate' });
         return {};

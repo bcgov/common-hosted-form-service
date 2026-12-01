@@ -34,7 +34,8 @@ class ClientConnection {
     this.axios.interceptors.request.use(tokenProvider({ getToken, headerFormatter }));
     // On a 401 the cached token was rejected; drop it and retry once with a fresh one
     this.axios.interceptors.response.use(undefined, (error) => {
-      if (error.response?.status !== 401 || error.config._tokenRetried) throw error;
+      // A failed token fetch arrives here with the token request config; never replay it
+      if (error.config?.url === tokenUrl || error.response?.status !== 401 || error.config._tokenRetried) throw error;
       log.warn(`401 from ${error.config.url}; refreshing token and retrying once`, { function: 'tokenRetry' });
       getToken.reset();
       error.config._tokenRetried = true;

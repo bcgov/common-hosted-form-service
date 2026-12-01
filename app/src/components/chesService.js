@@ -8,7 +8,7 @@ const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 1000;
 const TIMEOUT_MS = 30000;
 // Network errors where the request never reached CHES, so a retry cannot duplicate an email
-const RETRYABLE_CODES = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'];
+const RETRYABLE_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 class ChesService extends AxiosService {
   constructor() {
@@ -27,8 +27,9 @@ class ChesService extends AxiosService {
     // Retry transient CHES 5xx and unreachable-host errors with a growing delay before giving up
     this.axios.interceptors.response.use(undefined, async (error) => {
       const attempt = (error.config?._chesRetries ?? 0) + 1;
-      const reason = error.response?.status >= 500 ? error.response.status : RETRYABLE_CODES.includes(error.code) && error.code;
-      if (!reason || attempt > MAX_RETRIES) throw error;
+      const reason = error.response?.status >= 500 ? error.response.status : RETRYABLE_CODES.has(error.code) && error.code;
+      // A failed token fetch arrives here with the token request config; never replay it
+      if (!reason || attempt > MAX_RETRIES || error.config?.url === this.connection?.tokenUrl) throw error;
       log.warn(`${SERVICE} failed with ${reason} for ${error.config.url}; retry ${attempt} of ${MAX_RETRIES}`, { function: 'retry' });
       error.config._chesRetries = attempt;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
