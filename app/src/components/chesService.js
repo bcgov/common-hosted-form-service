@@ -24,10 +24,10 @@ class ChesService extends AxiosService {
     this.axios.defaults.headers.common['Accept-Encoding'] = 'identity';
     // Fail a hung CHES request instead of waiting forever
     this.axios.defaults.timeout = TIMEOUT_MS;
-    // Retry transient CHES 5xx and unreachable-host errors with a growing delay before giving up
+    // Retry 503 and unreachable-host errors (CHES never took the email) with a growing delay before giving up
     this.axios.interceptors.response.use(undefined, async (error) => {
       const attempt = (error.config?._chesRetries ?? 0) + 1;
-      const reason = error.response?.status >= 500 ? error.response.status : RETRYABLE_CODES.has(error.code) && error.code;
+      const reason = error.response?.status === 503 ? 503 : RETRYABLE_CODES.has(error.code) && error.code;
       // A failed token fetch arrives here with the token request config; never replay it
       if (!reason || attempt > MAX_RETRIES || error.config?.url === this.connection?.tokenUrl) throw error;
       log.warn(`${SERVICE} failed with ${reason} for ${error.config.url}; retry ${attempt} of ${MAX_RETRIES}`, { function: 'retry' });

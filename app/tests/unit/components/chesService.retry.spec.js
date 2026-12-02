@@ -66,7 +66,7 @@ describe('chesService retries', () => {
     expect(mockLog.warn).not.toHaveBeenCalled();
   });
 
-  it('retries a 5xx and returns the CHES response', async () => {
+  it('retries a 503 and returns the CHES response', async () => {
     onChes = (n) => (n === 1 ? [503, {}] : [201, { txId: 'tx-1' }]);
 
     const result = await loadChesService().merge({});
