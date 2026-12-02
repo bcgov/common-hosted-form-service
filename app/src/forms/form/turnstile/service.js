@@ -15,36 +15,43 @@ const VALIDITY_SECONDS = 900;
 const COOKIE_PREFIX = 'chefs_turnstile_';
 
 const isEnabled = () => featureService.isEnabled('turnstile');
-const requiresVerification = (form) => isEnabled() && form.identityProviders?.some(({ code }) => turnstile.protectedIDPS.includes(code));
+const requiresVerification = async (form) =>
+  isEnabled() && form.identityProviders?.some(({ code }) => turnstile.protectedIDPS.includes(code)) && (await featureService.isAllowed('turnstile', { formId: form.id }));
 
 const cookieName = (formId) => COOKIE_PREFIX + formId.toLowerCase();
 const identity = (req) => (req.currentUser.public ? 'public' : req.currentUser.id);
 
-function getProof(req, formId) {
+async function getProof(req, formId) {
   const prefix = cookieName(formId) + '=';
+  let hostnames;
   for (const part of req.headers.cookie?.split(';') ?? []) {
     const cookie = part.trim();
     if (!cookie.startsWith(prefix)) continue;
 
+    let proof;
     try {
-      const proof = jwt.verify(cookie.slice(prefix.length), config.get('server.submissionTokenKey'), {
+      proof = jwt.verify(cookie.slice(prefix.length), config.get('server.submissionTokenKey'), {
         algorithms: ['HS256'],
         audience: ACTION,
         issuer: formId.toLowerCase(),
         subject: identity(req),
         maxAge: VALIDITY_SECONDS,
       });
-      if (typeof proof.jti === 'string' && /^[a-f0-9]{64}$/.test(proof.jti) && Number.isInteger(proof.exp)) return proof;
     } catch {
       // An older cookie with a narrower path can appear before the current one.
+      continue;
+    }
+    if (typeof proof.jti === 'string' && /^[a-f0-9]{64}$/.test(proof.jti) && Number.isInteger(proof.exp) && typeof proof.hostname === 'string') {
+      hostnames ??= await featureService.getTurnstileHostnames();
+      if (hostnames.includes(proof.hostname)) return proof;
     }
   }
   return null;
 }
 
-function requireProof(req, form) {
-  if (req.apiUser || !requiresVerification(form)) return null;
-  const proof = getProof(req, form.id);
+async function requireProof(req, form) {
+  if (req.apiUser || !(await requiresVerification(form))) return null;
+  const proof = await getProof(req, form.id);
   if (!proof) {
     throw new Problem(403, { detail: 'Complete bot verification before using this form.', code: 'TURNSTILE_REQUIRED' });
   }
@@ -52,18 +59,13 @@ function requireProof(req, form) {
 }
 
 async function hasUsableProof(req, formId) {
-  const proof = getProof(req, formId);
+  const proof = await getProof(req, formId);
   return Boolean(proof && (req.query?.unused !== 'true' || !(await allowance.isSpent(proof))));
 }
 
-function widgetKeys() {
+async function widgetKeys() {
   const keys = config.get('turnstile');
-  const hostnames = new Set(
-    (keys.hostnames ?? '')
-      .split(',')
-      .map((hostname) => hostname.trim().toLowerCase())
-      .filter(Boolean)
-  );
+  const hostnames = new Set(await featureService.getTurnstileHostnames());
   if (!keys.siteKey || !keys.secretKey || hostnames.size === 0) {
     throw new Problem(500, { detail: 'Bot verification is currently unavailable.' });
   }
@@ -71,19 +73,19 @@ function widgetKeys() {
 }
 
 async function readStatus(req, form) {
-  const verified = !requiresVerification(form) || (await hasUsableProof(req, form.id));
-  return verified ? { verified } : { verified, siteKey: widgetKeys().siteKey };
+  const verified = !(await requiresVerification(form)) || (await hasUsableProof(req, form.id));
+  return verified ? { verified } : { verified, siteKey: (await widgetKeys()).siteKey };
 }
 
 async function verifyChallenge(req, form) {
-  if (!requiresVerification(form) || (await hasUsableProof(req, form.id))) return null;
+  if (!(await requiresVerification(form)) || (await hasUsableProof(req, form.id))) return null;
 
   const token = req.body?.token;
   if (typeof token !== 'string' || !token || token.length > 2048) {
     throw new Problem(400, { detail: 'Invalid bot verification response.' });
   }
 
-  const { secretKey, hostnames } = widgetKeys();
+  const { secretKey, hostnames } = await widgetKeys();
   const formId = form.id.toLowerCase();
   let result;
   try {
@@ -99,7 +101,8 @@ async function verifyChallenge(req, form) {
   }
   const actionMismatch = result?.action !== ACTION;
   const cdataMismatch = result?.cdata !== formId;
-  const hostnameMismatch = typeof result?.hostname !== 'string' || !hostnames.has(result.hostname.toLowerCase());
+  const hostname = typeof result?.hostname === 'string' ? result.hostname.toLowerCase() : '';
+  const hostnameMismatch = !hostnames.has(hostname);
   if (result?.success !== true || actionMismatch || cdataMismatch || hostnameMismatch) {
     const errorCodes = result?.['error-codes'];
     log.warn('Turnstile Siteverify response rejected', {
@@ -114,7 +117,7 @@ async function verifyChallenge(req, form) {
 
   const signingKey = config.get('server.submissionTokenKey');
   const proofId = createHmac('sha256', signingKey).update('chefs-turnstile-proof:').update(token).digest('hex');
-  const proof = jwt.sign({}, signingKey, {
+  const proof = jwt.sign({ hostname }, signingKey, {
     jwtid: proofId,
     algorithm: 'HS256',
     audience: ACTION,
@@ -122,13 +125,15 @@ async function verifyChallenge(req, form) {
     subject: identity(req),
     expiresIn: VALIDITY_SECONDS,
   });
+  const secure = req.secure || process.env.NODE_ENV === 'production';
   return {
     name: cookieName(formId),
     value: proof,
     options: {
       httpOnly: true,
-      secure: req.secure || process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure,
+      sameSite: secure ? 'none' : 'lax',
+      partitioned: secure,
       path: config.get('server.basePath') + config.get('server.apiPath'),
       maxAge: VALIDITY_SECONDS * 1000,
     },
@@ -143,6 +148,7 @@ async function requireSubmissionProof(req) {
 }
 
 module.exports = {
+  requiresVerification,
   readStatus,
   verifyChallenge,
   requireProof,

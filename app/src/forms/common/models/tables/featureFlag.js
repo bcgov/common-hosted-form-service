@@ -52,6 +52,7 @@ class FeatureFlag extends Timestamps(Model) {
         name: { type: ['string', 'null'], maxLength: 255 },
         description: { type: ['string', 'null'], maxLength: 255 },
         allowAll: { type: 'boolean' },
+        turnstileHostnames: { type: ['array', 'null'], items: { type: 'string' } },
         ...stamps,
       },
       additionalProperties: false,

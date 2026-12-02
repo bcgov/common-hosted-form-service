@@ -3,9 +3,42 @@ const falsey = require('falsey');
 const Problem = require('api-problem');
 const uuid = require('uuid');
 
-const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant } = require('../common/models');
+const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant, FormTenant } = require('../common/models');
+
+const TURNSTILE = 'turnstile';
+const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const parseHostnames = (value) => [
+  ...new Set(
+    value
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter((host) => HOSTNAME.test(host))
+  ),
+];
+
+const findFormTenantFlag = (featureId, formId) =>
+  FeatureFlagTenant.query().modify('filterFeatureFlagId', featureId).whereIn('tenantId', FormTenant.query().select('tenantId').modify('filterFormId', formId)).first();
 
 const service = {
+  getTurnstileHostnames: async (feature) => {
+    feature ??= await FeatureFlag.query().modify('findByCode', TURNSTILE).first();
+    return parseHostnames(feature?.turnstileHostnames?.join(',') ?? config.get('turnstile').hostnames ?? '');
+  },
+
+  setTurnstileHostnames: async (hostnames, currentUser) => {
+    if (hostnames !== null && (!Array.isArray(hostnames) || !hostnames.length || hostnames.some((host) => typeof host !== 'string' || !HOSTNAME.test(host.trim().toLowerCase())))) {
+      throw new Problem(422, { detail: 'Supply at least one hostname without a scheme, port, path or wildcard, or reset to deployment defaults.' });
+    }
+    const feature = await service._getByCodeOrThrow(TURNSTILE);
+    await FeatureFlag.query()
+      .findById(feature.id)
+      .patch({
+        turnstileHostnames: hostnames === null ? null : parseHostnames(hostnames.join(',')),
+        updatedBy: currentUser.usernameIdp,
+      });
+    return service.readFeature(TURNSTILE);
+  },
+
   /**
    * Global master switch for a feature, sourced from config/env at
    * `features.<code>.enabled`. A code with no config entry reads as disabled.
@@ -41,6 +74,9 @@ const service = {
     if (tenantId && uuid.validate(tenantId)) {
       const match = await FeatureFlagTenant.query().modify('filterFeatureFlagId', feature.id).modify('filterTenantId', tenantId).first();
       if (match) return true;
+    }
+    if (code === TURNSTILE && formId && uuid.validate(formId)) {
+      return Boolean(await findFormTenantFlag(feature.id, formId));
     }
     return false;
   },
@@ -80,7 +116,7 @@ const service = {
     for (const f of features) {
       const enabled = service.isEnabled(f.code);
       const allowed = f.allowAll || formSet.has(f.id) || tenantSet.has(f.id);
-      result[f.code] = enabled && allowed;
+      result[f.code] = enabled && (allowed || Boolean(f.code === TURNSTILE && validForm && (await findFormTenantFlag(f.id, validForm))));
     }
     return result;
   },
@@ -115,6 +151,7 @@ const service = {
     return {
       ...feature,
       enabled: service.isEnabled(feature.code),
+      ...(code === TURNSTILE ? { effectiveHostnames: await service.getTurnstileHostnames(feature) } : {}),
       forms: forms.map((f) => f.formId),
       tenants: tenants.map((t) => t.tenantId),
     };

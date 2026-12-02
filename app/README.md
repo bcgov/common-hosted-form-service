@@ -71,12 +71,27 @@ CHEFS must be able to reach `https://challenges.cloudflare.com` for server-side
 verification, and browsers must be able to load the widget from that origin.
 
 Set `FEATURES_TURNSTILE_ENABLED=true` after provisioning the credentials. The
-flag defaults to false. The OpenShift deployment checks that both Secret keys
-are present and non-empty before applying changes when the flag is enabled.
-When enabled, hosted forms that allow Public or Basic
-BCeID require verification before the form opens. With missing credentials,
-those forms stay closed. The verification
-cookie lasts 15 minutes and is scoped to the form and current CHEFS identity.
+flag defaults to false. OpenShift requires both Secret entries when the flag
+is enabled. CHEFS requires non-empty values to verify a challenge.
+When enabled, hosted forms that allow Public or Basic BCeID require verification
+before the form opens if Turnstile is allowed for all forms, the individual
+form, or its tenant. With missing credentials, those forms stay closed.
+
+In Admin Feature Flags, open Turnstile and select Hostnames to override the
+deployment list. Enter the CHEFS route hostname and each approved HTTPS parent
+hostname. Use bare hostnames without schemes, ports, paths, or wildcards.
+Select **Use deployment defaults** to discard the override.
+
+CHEFS compares Cloudflare's reported widget hostname with the effective list.
+Keep the CHEFS hostname configured in the Cloudflare widget as well. The same
+list is used for `Content-Security-Policy: frame-ancestors` on the shared CHEFS
+frontend while the master switch is on. Browsers permit same-origin framing
+and framing from listed HTTPS hosts. Anonymous web component embeds of
+protected forms must use the hosted form URL to complete verification.
+
+The verification cookie lasts 15 minutes and is scoped to the form, the
+current CHEFS identity, and the verified hostname. Secure cookies are
+partitioned by top-level site so HTTPS iframe sessions can complete verification.
 If proof expires while a user fills out the form, CHEFS asks them to verify
 again before sending the submission.
 

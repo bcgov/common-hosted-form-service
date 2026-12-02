@@ -293,6 +293,15 @@ export default {
     });
   },
 
+  updateTurnstileHostnames(hostnames) {
+    return appAxios().patch(
+      `${ApiRoutes.ADMIN}${ApiRoutes.FEATURES}/turnstile`,
+      {
+        hostnames,
+      }
+    );
+  },
+
   /**
    * @function addFeatureFlagForm
    * Add a form to a feature's allowlist

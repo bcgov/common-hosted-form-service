@@ -21,6 +21,7 @@ const authService = require('../../../../../src/forms/auth/service');
 const fileController = require('../../../../../src/forms/file/controller');
 const fileService = require('../../../../../src/forms/file/service');
 const formService = require('../../../../../src/forms/form/service');
+const featureService = require('../../../../../src/forms/feature/service');
 const submissionService = require('../../../../../src/forms/submission/service');
 const webcomponentSettingsService = require('../../../../../src/forms/form/webcomponentSettings/service');
 const webcomponentRouter = require('../../../../../src/webcomponents');
@@ -88,6 +89,19 @@ describe('webcomponents/v1/public routes', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('rejects anonymous component reads and writes for a Turnstile-protected form', async () => {
+    jest.spyOn(featureService, 'isEnabled').mockImplementation((code) => code === 'turnstile');
+    jest.spyOn(featureService, 'isAllowed').mockResolvedValue(true);
+    const path = `/webcomponents/v1/public/${publicForm}`;
+
+    await request(app).get(`${path}/schema`).set('Origin', allowedOrigin).expect(403);
+    await request(app).post(`${path}/submit`).set('Origin', allowedOrigin).send(body).expect(403);
+    await request(app).post(`${path}/files`).set('Origin', allowedOrigin).expect(403);
+    expectNoHandler();
+    expect(mockUploads).toHaveLength(0);
+    expect(formService.createSubmission).not.toHaveBeenCalled();
   });
 
   describe('GET /:formId/schema', () => {

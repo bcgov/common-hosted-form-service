@@ -3455,6 +3455,34 @@ describe('FormViewer.vue', () => {
     }
   );
 
+  it('retries a protected versioned form load after verification', async () => {
+    const versionId = 'published-version';
+    const schema = { components: [] };
+    readVersionSpy
+      .mockRejectedValueOnce({
+        response: { status: 403, data: { code: 'TURNSTILE_REQUIRED' } },
+      })
+      .mockResolvedValueOnce({ data: { version: 1, schema } });
+    const wrapper = shallowMount(FormViewer, {
+      props: { formId, versionId },
+      global: {
+        provide: { setWideLayout: vi.fn() },
+        plugins: [pinia],
+        stubs: { ...STUBS, VDialog: true },
+      },
+    });
+
+    await flushPromises();
+    expect(wrapper.vm.showVerification).toBe(true);
+    expect(readVersionSpy).toHaveBeenCalledTimes(1);
+
+    wrapper.vm.resolveVerification(true);
+    await flushPromises();
+    expect(readVersionSpy).toHaveBeenNthCalledWith(2, formId, versionId);
+    expect(wrapper.vm.formSchema).toEqual(schema);
+    wrapper.unmount();
+  });
+
   it('pauses a protected submission until renewed proof is confirmed', async () => {
     const wrapper = shallowMount(FormViewer, {
       props: { formId, displayTitle: true },

@@ -1,4 +1,5 @@
 const routes = require('express').Router();
+const Problem = require('api-problem');
 
 const validateParameter = require('../../../forms/common/middleware/validateParameter');
 const { AuthCombinations } = require('../../../runtime-auth/security');
@@ -10,6 +11,7 @@ const fileController = require('../../../forms/file/controller');
 const fileUpload = require('../../../forms/file/middleware/upload').fileUpload;
 const { limitAnonymousUploads } = require('../../../forms/file/middleware/uploadRateLimit');
 const virusScan = require('../../../forms/file/middleware/virusScan');
+const turnstileService = require('../../../forms/form/turnstile/service');
 
 const P = require('../../../forms/common/constants').Permissions;
 
@@ -29,11 +31,19 @@ const publicForm = (requiredPermissions) =>
     resource: ({ params }) => ({ kind: 'publishedForm', params: { formId: params.formId } }),
   });
 
-routes.get('/:formId/schema', publicForm([P.FORM_READ]), requireAllowedOrigin, async (req, res, next) => {
+const requireHostedForm = async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (await turnstileService.requiresVerification(req.securityContext.resource.form)) {
+    throw new Problem(403, { detail: 'Open the hosted CHEFS form to complete bot verification.', code: 'TURNSTILE_REQUIRED' });
+  }
+  next();
+};
+
+routes.get('/:formId/schema', publicForm([P.FORM_READ]), requireAllowedOrigin, requireHostedForm, async (req, res, next) => {
   await controller.readFormSchema(req, res, next);
 });
 
-routes.post('/:formId/submit', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, async (req, res, next) => {
+routes.post('/:formId/submit', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, requireHostedForm, async (req, res, next) => {
   await controller.createSubmission(req, res, next);
 });
 
@@ -45,6 +55,7 @@ routes.post(
   limitAnonymousUploads,
   publicForm([P.FORM_READ, P.SUBMISSION_CREATE]),
   requireAllowedOrigin,
+  requireHostedForm,
   requireFileUploadField,
   fileUpload.upload,
   virusScan.scanFile,

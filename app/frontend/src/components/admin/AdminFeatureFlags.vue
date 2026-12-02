@@ -22,6 +22,9 @@ const newFormId = ref('');
 const newTenantId = ref('');
 const formSearch = ref('');
 const tenantSearch = ref('');
+const hostnameInput = ref('');
+const hostnameError = ref('');
+const savingHostnames = ref(false);
 
 const UUID_REGEX =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -83,7 +86,32 @@ async function openManage(item) {
   tenantSearch.value = '';
   dialogTab.value = 'forms';
   await adminStore.getFeatureFlag(item.code);
+  hostnameInput.value = (featureFlag.value?.effectiveHostnames ?? []).join(
+    '\n'
+  );
+  hostnameError.value = '';
   manageDialog.value = true;
+}
+
+async function saveHostnames(reset = false) {
+  hostnameError.value = '';
+  savingHostnames.value = true;
+  try {
+    const hostnames = reset
+      ? null
+      : hostnameInput.value
+          .split(/[\n,]/)
+          .map((host) => host.trim())
+          .filter(Boolean);
+    const result = await adminStore.setTurnstileHostnames(hostnames);
+    hostnameInput.value = result.effectiveHostnames.join('\n');
+  } catch (error) {
+    hostnameError.value =
+      error.response?.data?.detail ||
+      t('trans.adminFeatureFlags.hostnamesError');
+  } finally {
+    savingHostnames.value = false;
+  }
 }
 
 async function addForm() {
@@ -243,6 +271,9 @@ async function removeTenant(tenantId) {
                 tenantItems.length
               }})
             </v-tab>
+            <v-tab v-if="featureFlag.code === 'turnstile'" value="hostnames">
+              {{ $t('trans.adminFeatureFlags.hostnames') }}
+            </v-tab>
           </v-tabs>
 
           <v-window v-model="dialogTab" class="mt-4">
@@ -390,6 +421,39 @@ async function removeTenant(tenantId) {
                   </v-btn>
                 </template>
               </v-data-table>
+            </v-window-item>
+            <v-window-item
+              v-if="featureFlag.code === 'turnstile'"
+              value="hostnames"
+            >
+              <p class="mb-3">
+                {{ $t('trans.adminFeatureFlags.hostnamesHint') }}
+              </p>
+              <v-textarea
+                v-model="hostnameInput"
+                :label="$t('trans.adminFeatureFlags.hostnames')"
+                :error-messages="hostnameError"
+                :disabled="savingHostnames"
+                variant="outlined"
+              />
+              <v-btn
+                color="primary"
+                :loading="savingHostnames"
+                :disabled="!hostnameInput.trim()"
+                @click="saveHostnames()"
+              >
+                {{ $t('trans.adminFeatureFlags.saveHostnames') }}
+              </v-btn>
+              <v-btn
+                class="ml-2"
+                variant="text"
+                :disabled="
+                  savingHostnames || featureFlag.turnstileHostnames == null
+                "
+                @click="saveHostnames(true)"
+              >
+                {{ $t('trans.adminFeatureFlags.resetHostnames') }}
+              </v-btn>
             </v-window-item>
           </v-window>
         </div>
