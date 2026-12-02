@@ -86,7 +86,7 @@ export function formsettings(){
         cy.get('[data-test="json-test"]').type('{}'); 
     });
     cy.get('.v-row > :nth-child(1) > .v-input > .v-input__control > .v-field > .v-field__append-inner').click();
-    cy.contains("Citizens' Services (CITZ)").click();
+    cy.contains("Citizens' Services and Technology").click();
     cy.get('.mb-4 > .mdi-help-circle-outline').click();
     cy.contains('If you do not see your specific use case, contact the CHEFS team to discuss further options').should('be.visible');
     cy.get('[data-test="case-select"] > .v-input__control > .v-field > .v-field__append-inner > .mdi-menu-down').click({force: true});
