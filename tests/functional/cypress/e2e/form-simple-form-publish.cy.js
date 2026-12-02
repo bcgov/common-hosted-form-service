@@ -176,7 +176,7 @@ it('Checks the Button', () => {
     cy.contains('label[for]', /^Organization$/).invoke("attr", "for").then((inputId) => {
       cy.get(`input[id="${inputId}"]`).should("be.enabled").click();
     });
-    cy.contains("Agriculture").should("exist");
+    cy.contains(/^Agriculture$/).should("exist");
     cy.contains("Attorney General").should("exist");
     cy.contains("Crown Agencies and Board Resourcing Office").should("exist");
     cy.contains("Crown Agencies Secretariat").should("exist");
@@ -188,7 +188,7 @@ it('Checks the Button', () => {
     cy.contains("Connected Services BC").should("exist");
     cy.contains("Education and Child Care").should("exist");
     cy.contains("Energy, Mines and Petroleum Resources").should("exist");
-    cy.contains("Environment").should("exist");
+    cy.contains(/^Environment$/).should("exist");
     cy.contains("Francophone Affairs Program").should("exist");
     cy.contains("Finance").should("exist");
     cy.contains("Forests").should("exist");
@@ -204,18 +204,17 @@ it('Checks the Button', () => {
     cy.contains("Economic Development and Tourism").should("exist");
     cy.contains("Children and Family Development").should("exist");
     cy.contains("Office of the Comptroller General").should("exist");
-    cy.contains("Office of the Chief Information Officer").should("exist");
     cy.contains("Office of the Premier").should("exist");
     cy.contains("BC Public Service Agency").should("exist");
     cy.contains("Public Sector Employers' Council Secretariat").should("exist");
     cy.contains("Post-Secondary Education and Labour").should("exist");
     cy.contains("Public Safety and Solicitor General").should("exist");
     cy.contains("Provincial Treasury").should("exist");
-    cy.contains("Social Development").should("exist");
+    cy.contains(/^Social Development$/).should("exist");
     cy.contains("Treasury Board Staff").should("exist");
     cy.contains("Transportation and Infrastructure").should("exist");
     cy.contains("Water, Land and Natural Resource Operations").should("exist");
-    cy.contains("Agriculture").click();
+    cy.contains(/^Agriculture$/).click();
     //Update form settings
     cy.get('[data-test="canEditForm"]').click();
     //Publish the form

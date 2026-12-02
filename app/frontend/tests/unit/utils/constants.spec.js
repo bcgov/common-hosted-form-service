@@ -122,7 +122,6 @@ describe('Constants', () => {
       { id: 'JEDI', text: 'trans.ministries.JEDI' },
       { id: 'MCF', text: 'trans.ministries.MCF' },
       { id: 'OCG', text: 'trans.ministries.OCG' },
-      { id: 'OCIO', text: 'trans.ministries.OCIO' },
       { id: 'PREM', text: 'trans.ministries.PREM' },
       { id: 'PSA', text: 'trans.ministries.PSA' },
       { id: 'PSECS', text: 'trans.ministries.PSECS' },
