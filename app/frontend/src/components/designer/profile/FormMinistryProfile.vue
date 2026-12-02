@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useFormStore } from '~/store/form';
 import { Ministries } from '~/utils/constants';
 
-const { t, locale } = useI18n({ useScope: 'global' });
+const { t, te, locale } = useI18n({ useScope: 'global' });
 
 const formStore = useFormStore();
 
@@ -19,10 +19,15 @@ const form = computed(() => formStore.form);
 const isRTL = computed(() => formStore.isRTL);
 
 const MinistryList = computed(() => {
-  return Ministries.map((ministry) => ({
-    id: ministry.id,
-    text: t(`trans.ministries.${ministry.id}`),
-  })).sort((a, b) => a.text.localeCompare(b.text));
+  const ids = Ministries.map((ministry) => ministry.id);
+  const current = form.value.ministry;
+  // A form can hold a retired ID. List it so the field shows its name.
+  if (current && !ids.includes(current) && te(`trans.ministries.${current}`)) {
+    ids.push(current);
+  }
+  return ids
+    .map((id) => ({ id, text: t(`trans.ministries.${id}`) }))
+    .sort((a, b) => a.text.localeCompare(b.text));
 });
 </script>
 

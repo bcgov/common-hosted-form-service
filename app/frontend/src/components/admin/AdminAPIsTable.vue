@@ -8,7 +8,7 @@ import { useAdminStore } from '~/store/admin';
 import { useFormStore } from '~/store/form';
 import BaseDialog from '~/components/base/BaseDialog.vue';
 
-const { t, te } = useI18n({ uesScope: 'global' });
+const { t, te } = useI18n({ useScope: 'global' });
 
 const loading = ref(true);
 const search = ref('');
