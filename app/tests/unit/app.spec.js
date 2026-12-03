@@ -2,7 +2,6 @@ const request = require('supertest');
 
 const statusService = require('../../src/components/statusService');
 const DataConnection = require('../../src/db/dataConnection');
-const featureService = require('../../src/forms/feature/service');
 
 // Runs the real app: its middleware order decides which handler answers an error
 describe('app error handling', () => {
@@ -43,20 +42,5 @@ describe('app error handling', () => {
     expect(res.statusCode).toBe(400);
     expect(res.body.detail).toMatch(/nested more than 500 levels deep/);
     expect(resetConnection).not.toHaveBeenCalled();
-  });
-
-  it('sets the approved iframe ancestors on both entry URLs for the frontend document', async () => {
-    const enabled = jest.spyOn(featureService, 'isEnabled').mockImplementation((code) => code === 'turnstile');
-    const hostnames = jest.spyOn(featureService, 'getTurnstileHostnames').mockResolvedValue(['approved.example']);
-    try {
-      for (const path of ['/app/?r=/app/form/submit', '/app/%69ndex.html']) {
-        const res = await request(app).get(path);
-        expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' https://approved.example");
-        expect(res.headers['cache-control']).toBe('no-store');
-      }
-    } finally {
-      enabled.mockRestore();
-      hostnames.mockRestore();
-    }
   });
 });

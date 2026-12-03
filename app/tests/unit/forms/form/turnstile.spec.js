@@ -33,7 +33,6 @@ beforeEach(() => {
   log.turnstileLogger.warn.mockClear();
   jest.spyOn(featureService, 'isEnabled').mockReturnValue(true);
   jest.spyOn(featureService, 'isAllowed').mockResolvedValue(true);
-  jest.spyOn(featureService, 'getTurnstileHostnames').mockResolvedValue(['localhost', 'test.example.com']);
   jest.spyOn(service, 'readFormIdentityProviders').mockResolvedValue(form);
   const getConfig = config.get.bind(config);
   jest
@@ -71,14 +70,13 @@ test('requires proof based on all configured providers and opens an IDIR-only fo
   expect(res.json).toHaveBeenLastCalledWith({ verified: true });
 });
 
-test('skips verification consistently for a form outside the feature allowlists', async () => {
+test('skips verification consistently for an exempted form', async () => {
   featureService.isAllowed.mockResolvedValue(false);
 
   await expect(serviceUnderTest.readStatus(request(), form)).resolves.toEqual({ verified: true });
   await expect(serviceUnderTest.verifyChallenge(request(), form)).resolves.toBeNull();
   await expect(serviceUnderTest.requireProof(request(), form)).resolves.toBeNull();
   expect(featureService.isAllowed).toHaveBeenCalledWith('turnstile', { formId });
-  expect(featureService.getTurnstileHostnames).not.toHaveBeenCalled();
 });
 
 test('fails closed for a public form when the widget is unconfigured', async () => {
@@ -109,15 +107,65 @@ test('issues and validates a signed cookie bound to the form and submitter', asy
   await expect(serviceUnderTest.requireProof(request({ headers }), form)).rejects.toMatchObject({ status: 403 });
 });
 
-test('revokes issued proofs when their verified hostname is removed', async () => {
-  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'LOCALHOST', cdata: formId } });
-  const cookie = await serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form);
-  const req = request({ headers: { cookie: `${cookie.name}=${cookie.value}` } });
-  await expect(serviceUnderTest.requireProof(req, form)).resolves.toMatchObject({ hostname: 'localhost' });
+test('issues and validates an origin-bound public embed proof token', async () => {
+  const publicForm = { id: formId, identityProviders: [{ code: 'public' }] };
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'localhost', cdata: formId } });
+  const { verified, proof } = await serviceUnderTest.verifyPublicEmbedChallenge(request({ body: { token: 'cloudflare-token' } }), publicForm, 'https://partner.example');
+  expect(verified).toBe(true);
+  expect(typeof proof).toBe('string');
 
-  featureService.getTurnstileHostnames.mockResolvedValue(['test.example.com']);
-  await expect(serviceUnderTest.readStatus(req, form)).resolves.toEqual({ verified: false, siteKey: 'site-key' });
-  await expect(serviceUnderTest.requireProof(req, form)).rejects.toMatchObject({ status: 403 });
+  const withHeader = (header, overrides = {}) =>
+    request({
+      currentUser: { public: true },
+      get: (name) => (name.toLowerCase() === 'x-chefs-turnstile-proof' ? header : undefined),
+      ...overrides,
+    });
+
+  await expect(serviceUnderTest.requirePublicEmbedProof(withHeader(proof), publicForm, 'https://partner.example')).resolves.toMatchObject({
+    sub: 'public',
+    origin: 'https://partner.example',
+  });
+  await expect(serviceUnderTest.requirePublicEmbedProof(withHeader(proof), publicForm, 'https://other.example')).rejects.toMatchObject({ status: 403, code: 'TURNSTILE_REQUIRED' });
+  await expect(serviceUnderTest.requirePublicEmbedProof(withHeader(undefined), publicForm, 'https://partner.example')).rejects.toMatchObject({
+    status: 403,
+    code: 'TURNSTILE_REQUIRED',
+  });
+  // Embed proof cannot be reused as a hosted cookie proof.
+  await expect(
+    serviceUnderTest.requireProof(request({ currentUser: { public: true }, headers: { cookie: `chefs_turnstile_${formId}=${proof}` } }), publicForm)
+  ).rejects.toMatchObject({
+    status: 403,
+  });
+});
+
+test('selects an unspent cookie when duplicate proof cookies coexist', async () => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'localhost', cdata: formId } });
+  const first = await serviceUnderTest.verifyChallenge(request({ body: { token: 'token-1' } }), form);
+  const second = await serviceUnderTest.verifyChallenge(request({ body: { token: 'token-2' } }), form);
+  const firstJti = jwt.decode(first.value).jti;
+  const secondJti = jwt.decode(second.value).jti;
+  jest.spyOn(allowance, 'isSpent').mockImplementation(async (proof) => proof.jti === firstJti);
+
+  const req = request({
+    method: 'POST',
+    is: (type) => type === 'application/json',
+    query: { unused: 'true' },
+    headers: { cookie: `${first.name}=${first.value}; ${second.name}=${second.value}` },
+  });
+  await expect(serviceUnderTest.readStatus(req, form)).resolves.toEqual({ verified: true });
+  await expect(serviceUnderTest.requireSubmissionProof(req)).resolves.toMatchObject({ jti: secondJti });
+});
+
+test('rejects non-JSON POST submissions for Turnstile-protected forms', async () => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'localhost', cdata: formId } });
+  const cookie = await serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form);
+  const formPostReq = request({
+    method: 'POST',
+    is: () => false,
+    headers: { cookie: `${cookie.name}=${cookie.value}` },
+  });
+
+  await expect(serviceUnderTest.requireSubmissionProof(formPostReq)).rejects.toMatchObject({ status: 415 });
 });
 
 test('uses a Lax proof cookie on local HTTP', async () => {
@@ -149,9 +197,8 @@ test('verifies a saved draft against its stored form and issues proof for both A
   expect(res.sendStatus).toHaveBeenCalledWith(204);
 });
 
-test('rejects a successful Cloudflare challenge from a hostname removed by an admin override', async () => {
-  featureService.getTurnstileHostnames.mockResolvedValue(['other.example.com']);
-  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'test.example.com', cdata: formId } });
+test('rejects a successful Cloudflare challenge from a hostname outside this deployment', async () => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'other.example.com', cdata: formId } });
   const { res, next } = getMockRes();
   await controller.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), res, next);
 

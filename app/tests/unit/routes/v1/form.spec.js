@@ -1546,6 +1546,21 @@ describe('Turnstile on protected submission routes', () => {
     expect(response.body.schema).toBeUndefined();
   });
 
+  it('allows form designers with DESIGN_READ to read a form version without Turnstile proof', async () => {
+    userAccess.currentUser.mockImplementationOnce((req, _res, next) => {
+      req.currentUser = { id: 'designer', idpUserId: 'designer', public: false };
+      req.formPermissions = ['form_read', 'design_read'];
+      next();
+    });
+    service.readFormIdentityProviders.mockClear();
+
+    const response = await appRequest.get(`${basePath}/${formId}/versions/${formVersionId}`).set('Authorization', bearerAuth);
+
+    expect(response.statusCode).toBe(200);
+    expect(service.readFormIdentityProviders).not.toHaveBeenCalled();
+    expect(service.readVersion).toHaveBeenCalledWith(formVersionId);
+  });
+
   it.each([
     ['submissions', 'createSubmission'],
     ['multiSubmission', 'createMultiSubmission'],

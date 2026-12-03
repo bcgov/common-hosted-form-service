@@ -13,6 +13,7 @@ const log = require('../../../components/log')(module.filename);
 const ACTION = 'chefs_submit';
 const VALIDITY_SECONDS = 900;
 const COOKIE_PREFIX = 'chefs_turnstile_';
+const PUBLIC_PROOF_HEADER = 'x-chefs-turnstile-proof';
 
 const isEnabled = () => featureService.isEnabled('turnstile');
 const requiresVerification = async (form) =>
@@ -21,72 +22,103 @@ const requiresVerification = async (form) =>
 const cookieName = (formId) => COOKIE_PREFIX + formId.toLowerCase();
 const identity = (req) => (req.currentUser.public ? 'public' : req.currentUser.id);
 
-async function getProof(req, formId) {
-  const prefix = cookieName(formId) + '=';
-  let hostnames;
-  for (const part of req.headers.cookie?.split(';') ?? []) {
-    const cookie = part.trim();
-    if (!cookie.startsWith(prefix)) continue;
-
-    let proof;
-    try {
-      proof = jwt.verify(cookie.slice(prefix.length), config.get('server.submissionTokenKey'), {
-        algorithms: ['HS256'],
-        audience: ACTION,
-        issuer: formId.toLowerCase(),
-        subject: identity(req),
-        maxAge: VALIDITY_SECONDS,
-      });
-    } catch {
-      // An older cookie with a narrower path can appear before the current one.
-      continue;
+function verifyProofJwt(rawToken, formId, subject) {
+  if (typeof rawToken !== 'string' || !rawToken) return null;
+  try {
+    const proof = jwt.verify(rawToken, config.get('server.submissionTokenKey'), {
+      algorithms: ['HS256'],
+      audience: ACTION,
+      issuer: formId.toLowerCase(),
+      subject,
+      maxAge: VALIDITY_SECONDS,
+    });
+    if (typeof proof.jti === 'string' && /^[a-f0-9]{64}$/.test(proof.jti) && Number.isInteger(proof.exp)) {
+      return proof;
     }
-    if (typeof proof.jti === 'string' && /^[a-f0-9]{64}$/.test(proof.jti) && Number.isInteger(proof.exp) && typeof proof.hostname === 'string') {
-      hostnames ??= await featureService.getTurnstileHostnames();
-      if (hostnames.includes(proof.hostname)) return proof;
-    }
+  } catch {
+    return null;
   }
   return null;
 }
 
-async function requireProof(req, form) {
+function getProofs(req, formId) {
+  const prefix = cookieName(formId) + '=';
+  const subject = identity(req);
+  const proofs = [];
+  for (const part of req.headers.cookie?.split(';') ?? []) {
+    const cookie = part.trim();
+    if (!cookie.startsWith(prefix)) continue;
+
+    // An older or unpartitioned cookie can coexist with the current partitioned cookie.
+    const proof = verifyProofJwt(cookie.slice(prefix.length), formId, subject);
+    if (proof && proof.origin === undefined) proofs.push(proof);
+  }
+  return proofs;
+}
+
+async function findUnspentProof(proofs) {
+  for (const proof of proofs) {
+    if (!(await allowance.isSpent(proof))) return proof;
+  }
+  return null;
+}
+
+async function requireProof(req, form, { preferUnspent = false } = {}) {
   if (req.apiUser || !(await requiresVerification(form))) return null;
-  const proof = await getProof(req, form.id);
-  if (!proof) {
+  const proofs = getProofs(req, form.id);
+  if (!proofs.length) {
+    throw new Problem(403, { detail: 'Complete bot verification before using this form.', code: 'TURNSTILE_REQUIRED' });
+  }
+  if (preferUnspent && proofs.length > 1) {
+    return (await findUnspentProof(proofs)) ?? proofs[0];
+  }
+  return proofs[0];
+}
+
+async function requirePublicEmbedProof(req, form, origin) {
+  if (!(await requiresVerification(form))) return null;
+  const proof = verifyProofJwt(req.get(PUBLIC_PROOF_HEADER), form.id, 'public');
+  if (!proof || proof.origin !== origin) {
     throw new Problem(403, { detail: 'Complete bot verification before using this form.', code: 'TURNSTILE_REQUIRED' });
   }
   return proof;
 }
 
 async function hasUsableProof(req, formId) {
-  const proof = await getProof(req, formId);
-  return Boolean(proof && (req.query?.unused !== 'true' || !(await allowance.isSpent(proof))));
+  const proofs = getProofs(req, formId);
+  if (!proofs.length) return false;
+  return req.query?.unused === 'true' ? Boolean(await findUnspentProof(proofs)) : true;
 }
 
-async function widgetKeys() {
+function widgetKeys() {
   const keys = config.get('turnstile');
-  const hostnames = new Set(await featureService.getTurnstileHostnames());
+  const hostnames = new Set(
+    (keys.hostnames ?? '')
+      .split(',')
+      .map((hostname) => hostname.trim().toLowerCase())
+      .filter(Boolean)
+  );
   if (!keys.siteKey || !keys.secretKey || hostnames.size === 0) {
     throw new Problem(500, { detail: 'Bot verification is currently unavailable.' });
   }
   return { ...keys, hostnames };
 }
 
-async function readStatus(req, form) {
-  const verified = !(await requiresVerification(form)) || (await hasUsableProof(req, form.id));
-  return verified ? { verified } : { verified, siteKey: (await widgetKeys()).siteKey };
+function readSiteKey() {
+  return widgetKeys().siteKey;
 }
 
-async function verifyChallenge(req, form) {
-  if (!(await requiresVerification(form)) || (await hasUsableProof(req, form.id))) return null;
+async function readStatus(req, form) {
+  const verified = !(await requiresVerification(form)) || (await hasUsableProof(req, form.id));
+  return verified ? { verified } : { verified, siteKey: widgetKeys().siteKey };
+}
 
-  const token = req.body?.token;
+async function verifySiteverifyToken(token, formId) {
   if (typeof token !== 'string' || !token || token.length > 2048) {
     throw new Problem(400, { detail: 'Invalid bot verification response.' });
   }
 
-  const { secretKey, hostnames } = await widgetKeys();
-  const formId = form.id.toLowerCase();
+  const { secretKey, hostnames } = widgetKeys();
   let result;
   try {
     const { data } = await axios.post('https://challenges.cloudflare.com/turnstile/v0/siteverify', { secret: secretKey, response: token }, { timeout: 5000, maxRedirects: 0 });
@@ -117,7 +149,15 @@ async function verifyChallenge(req, form) {
 
   const signingKey = config.get('server.submissionTokenKey');
   const proofId = createHmac('sha256', signingKey).update('chefs-turnstile-proof:').update(token).digest('hex');
-  const proof = jwt.sign({ hostname }, signingKey, {
+  return { proofId, signingKey };
+}
+
+async function verifyChallenge(req, form) {
+  if (!(await requiresVerification(form)) || (await hasUsableProof(req, form.id))) return null;
+
+  const formId = form.id.toLowerCase();
+  const { proofId, signingKey } = await verifySiteverifyToken(req.body?.token, formId);
+  const proof = jwt.sign({}, signingKey, {
     jwtid: proofId,
     algorithm: 'HS256',
     audience: ACTION,
@@ -140,17 +180,45 @@ async function verifyChallenge(req, form) {
   };
 }
 
+async function verifyPublicEmbedChallenge(req, form, origin) {
+  if (!(await requiresVerification(form))) return { verified: true, proof: null };
+
+  const formId = form.id.toLowerCase();
+  const { proofId, signingKey } = await verifySiteverifyToken(req.body?.token, formId);
+  const proof = jwt.sign({ origin }, signingKey, {
+    jwtid: proofId,
+    algorithm: 'HS256',
+    audience: ACTION,
+    issuer: formId,
+    subject: 'public',
+    expiresIn: VALIDITY_SECONDS,
+  });
+  return { verified: true, proof };
+}
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+
 async function requireSubmissionProof(req) {
   if (!req.apiUser && isEnabled()) {
     const form = await formService.readFormIdentityProviders(req.params.formId);
-    return requireProof(req, form);
+    const isWrite = WRITE_METHODS.has(req.method);
+    const proof = await requireProof(req, form, { preferUnspent: isWrite });
+    // Reject non-JSON cross-site form POSTs (SameSite=None cookies attach to top-level form navigations).
+    if (proof && isWrite && typeof req.is === 'function' && !req.is('application/json')) {
+      throw new Problem(415, { detail: 'Protected form submissions must use application/json.' });
+    }
+    return proof;
   }
 }
 
 module.exports = {
+  PUBLIC_PROOF_HEADER,
   requiresVerification,
+  readSiteKey,
   readStatus,
   verifyChallenge,
+  verifyPublicEmbedChallenge,
   requireProof,
+  requirePublicEmbedProof,
   requireSubmissionProof,
 };

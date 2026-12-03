@@ -128,21 +128,60 @@ describe('isAllowed', () => {
     expect(FeatureFlagForm.query).not.toHaveBeenCalled();
   });
 
-  it('uses the stored form tenant for Turnstile in both runtime and feature checks', async () => {
-    const flag = { id: 'f1', code: 'turnstile', allowAll: false };
-    const formTenantQuery = queryStub([{ tenantId: TENANT_ID }]);
-    const tenantFlagQuery = queryStub({ featureFlagId: flag.id });
+  it('fails closed in isAllowed and resolve when the turnstile flag row is missing', async () => {
     config.has.mockReturnValue(true);
     config.get.mockReturnValue(true);
+    FeatureFlag.query.mockReturnValue(queryStub(undefined));
+    expect(await service.isAllowed('turnstile', { formId: FORM_ID })).toBe(true);
+    await expect(service.resolve('turnstile', { formId: FORM_ID })).resolves.toEqual({
+      code: 'turnstile',
+      enabled: true,
+      allowAll: true,
+      allowed: true,
+      active: true,
+    });
+  });
+
+  it('exempts a direct tenantId on a denylist flag', async () => {
+    const flag = { id: 'f1', code: 'turnstile', allowAll: true, mode: 'denylist' };
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagTenant.query.mockReturnValueOnce(queryStub({ id: 'ft1' }));
+    await expect(service.isAllowed('turnstile', { tenantId: TENANT_ID })).resolves.toBe(false);
+  });
+
+  it('protects denylist flags by default and exempts listed forms, tenants, or stored form tenants', async () => {
+    const flag = { id: 'f1', code: 'turnstile', allowAll: true, mode: 'denylist' };
+    config.has.mockReturnValue(true);
+    config.get.mockReturnValue(true);
+
+    // Not listed -> active
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagForm.query.mockReturnValueOnce(queryStub(undefined));
+    FormTenant.query.mockReturnValueOnce(queryStub([]));
+    FeatureFlagTenant.query.mockReturnValueOnce(queryStub(undefined));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(true);
+
+    // Form listed -> exempt
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagForm.query.mockReturnValueOnce(queryStub({ id: 'ff1' }));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
+
+    // Stored form tenant listed -> exempt in both isAllowed and check
+    const formTenantQuery = queryStub([{ tenantId: TENANT_ID }]);
+    const tenantFlagQuery = queryStub({ featureFlagId: flag.id });
     FormTenant.query.mockReturnValue(formTenantQuery);
     FeatureFlagForm.query.mockReturnValueOnce(queryStub(undefined)).mockReturnValueOnce(queryStub([]));
-    FeatureFlagTenant.query.mockReturnValue(tenantFlagQuery);
+    FeatureFlagTenant.query.mockReturnValueOnce(tenantFlagQuery).mockReturnValueOnce(queryStub([{ featureFlagId: flag.id }]));
     FeatureFlag.query.mockReturnValueOnce(queryStub(flag)).mockReturnValueOnce(queryStub([flag]));
 
-    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(true);
-    await expect(service.check({ formId: FORM_ID })).resolves.toEqual({ turnstile: true });
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
+    await expect(service.check({ formId: FORM_ID })).resolves.toEqual({ turnstile: false });
     expect(formTenantQuery.modify).toHaveBeenCalledWith('filterFormId', FORM_ID);
     expect(tenantFlagQuery.whereIn).toHaveBeenCalledWith('tenantId', formTenantQuery);
+
+    // allowAll false on denylist -> inactive for all forms
+    FeatureFlag.query.mockReturnValueOnce(queryStub({ ...flag, allowAll: false }));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
   });
 });
 
@@ -232,38 +271,5 @@ describe('admin mutations', () => {
     await service.removeTenant('offlineForms', TENANT_ID);
     expect(ffTenant.delete).toHaveBeenCalled();
     expect(ffTenant.modify).toHaveBeenCalledWith('filterTenantId', TENANT_ID);
-  });
-});
-
-describe('Turnstile hostname settings', () => {
-  it('uses normalized deployment hostnames when there is no admin override', async () => {
-    config.get.mockReturnValue({ hostnames: ' A.example.com, b.example.com, a.example.com ' });
-    await expect(service.getTurnstileHostnames({ turnstileHostnames: null })).resolves.toEqual(['a.example.com', 'b.example.com']);
-  });
-
-  it('uses admin hostnames in place of deployment defaults', async () => {
-    await expect(service.getTurnstileHostnames({ turnstileHostnames: ['custom.example.com'] })).resolves.toEqual(['custom.example.com']);
-    expect(config.get).not.toHaveBeenCalled();
-  });
-
-  it.each([[[]], [['*.example.com']], [['https://example.com']], [['example.com:443']], [['example.com/path']]])('rejects an invalid hostname list %j', async (hostnames) => {
-    await expect(service.setTurnstileHostnames(hostnames, {})).rejects.toMatchObject({ status: 422 });
-    expect(FeatureFlag.query).not.toHaveBeenCalled();
-  });
-
-  it('saves normalized hostnames and supports resetting to deployment defaults', async () => {
-    const write = queryStub(1);
-    FeatureFlag.query.mockReturnValueOnce(queryStub({ id: 'flag-id' })).mockReturnValueOnce(write);
-    const readFeature = jest.spyOn(service, 'readFeature').mockResolvedValue({});
-    try {
-      await service.setTurnstileHostnames([' CUSTOM.example.com ', 'custom.example.com'], { usernameIdp: 'admin@idir' });
-      expect(write.patch).toHaveBeenCalledWith({ turnstileHostnames: ['custom.example.com'], updatedBy: 'admin@idir' });
-
-      FeatureFlag.query.mockReturnValueOnce(queryStub({ id: 'flag-id' })).mockReturnValueOnce(write);
-      await service.setTurnstileHostnames(null, { usernameIdp: 'admin@idir' });
-      expect(write.patch).toHaveBeenLastCalledWith({ turnstileHostnames: null, updatedBy: 'admin@idir' });
-    } finally {
-      readFeature.mockRestore();
-    }
   });
 });

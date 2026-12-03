@@ -73,25 +73,21 @@ verification, and browsers must be able to load the widget from that origin.
 Set `FEATURES_TURNSTILE_ENABLED=true` after provisioning the credentials. The
 flag defaults to false. OpenShift requires both Secret entries when the flag
 is enabled. CHEFS requires non-empty values to verify a challenge.
-When enabled, hosted forms that allow Public or Basic BCeID require verification
-before the form opens if Turnstile is allowed for all forms, the individual
-form, or its tenant. With missing credentials, those forms stay closed.
+When enabled, forms that allow Public or Basic BCeID require verification
+unless exempted under Admin Feature Flags (by form or tenant). With missing
+credentials, protected forms stay closed.
 
-In Admin Feature Flags, open Turnstile and select Hostnames to override the
-deployment list. Enter the CHEFS route hostname and each approved HTTPS parent
-hostname. Use bare hostnames without schemes, ports, paths, or wildcards.
-Select **Use deployment defaults** to discard the override.
+CHEFS compares Cloudflare's reported widget hostname against
+`TURNSTILE_HOSTNAMES`. Keep the CHEFS hostname configured in the Cloudflare
+widget as well.
 
-CHEFS compares Cloudflare's reported widget hostname with the effective list.
-Keep the CHEFS hostname configured in the Cloudflare widget as well. The same
-list is used for `Content-Security-Policy: frame-ancestors` on the shared CHEFS
-frontend while the master switch is on. Browsers permit same-origin framing
-and framing from listed HTTPS hosts. Anonymous web component embeds of
-protected forms must use the hosted form URL to complete verification.
-
-The verification cookie lasts 15 minutes and is scoped to the form, the
-current CHEFS identity, and the verified hostname. Secure cookies are
-partitioned by top-level site so HTTPS iframe sessions can complete verification.
+The verification cookie lasts 15 minutes and is scoped to the form and current
+CHEFS identity. Secure cookies use `SameSite=None` and `Partitioned` so HTTPS
+iframe sessions can complete verification. Keyless Public web component embeds
+(release 1.2.0+) complete verification through a CHEFS-hosted Turnstile gate
+iframe restricted by `Content-Security-Policy: frame-ancestors` to the form's
+configured allowed origins, and send the signed proof in
+`X-Chefs-Turnstile-Proof`.
 If proof expires while a user fills out the form, CHEFS asks them to verify
 again before sending the submission.
 
