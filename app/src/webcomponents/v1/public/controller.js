@@ -7,7 +7,7 @@ const turnstileService = require('../../../forms/form/turnstile/service');
 const webcomponentSettingsService = require('../../../forms/form/webcomponentSettings/service');
 const { formSchemaResponse, submitResponse } = require('../../common/responses');
 
-const serializeForScript = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
+const serializeForScript = (value) => JSON.stringify(value).replaceAll('<', String.raw`\u003c`);
 
 async function resolveAllowedEmbedOrigin(formId, rawOrigin) {
   const origin = webcomponentSettingsService.normalizeOrigin(rawOrigin);

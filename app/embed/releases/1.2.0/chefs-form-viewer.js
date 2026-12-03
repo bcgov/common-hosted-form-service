@@ -1828,8 +1828,7 @@
       return this._withAnonymousHint(msg, res.status, null, anonymous);
     }
 
-    _readTurnstileGateEvent(event, expectedOrigin, iframe, expectedFormId) {
-      if (event.origin !== expectedOrigin) return null;
+    _readTurnstileGateEvent(event, iframe, expectedFormId) {
       if (event.source !== iframe.contentWindow) return null;
       const data = event.data;
       if (!data || typeof data.type !== 'string') return null;
@@ -1911,9 +1910,9 @@
         };
 
         const onMessage = (event) => {
+          if (event.origin !== expectedOrigin) return;
           const data = this._readTurnstileGateEvent(
             event,
-            expectedOrigin,
             iframe,
             expectedFormId
           );
