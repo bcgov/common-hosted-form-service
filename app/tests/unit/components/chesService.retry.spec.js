@@ -76,6 +76,15 @@ describe('chesService retries', () => {
     expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('failed with 503'), expect.anything());
   });
 
+  it.each([500, 502, 504])('does not retry a %i', async (status) => {
+    onChes = () => [status, {}];
+
+    await expect(loadChesService().merge({})).rejects.toMatchObject({ status });
+
+    expect(callsTo(MERGE_PATH)).toHaveLength(1);
+    expect(mockLog.warn).not.toHaveBeenCalled();
+  });
+
   it('retries an unreachable host twice, then throws a 502 Problem', async () => {
     const unused = http.createServer();
     const closedPort = await listen(unused);
