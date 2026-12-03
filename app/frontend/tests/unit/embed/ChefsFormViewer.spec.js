@@ -4143,14 +4143,328 @@ describe('ChefsFormViewer internals', () => {
       );
     });
 
-    it('does not add the anonymous hint to keyed or other errors', async () => {
-      const res = (status) => ({
+    it('does not add the anonymous hint to keyed, Turnstile, or other errors', async () => {
+      const res = (status, body = { detail: 'Nope.' }) => ({
         ok: false,
         status,
-        json: () => Promise.resolve({ detail: 'Nope.' }),
+        json: () => Promise.resolve(body),
       });
       expect(await el._requestError(res(403), 'fallback', false)).toBe('Nope.');
       expect(await el._requestError(res(400), 'fallback', true)).toBe('Nope.');
+      expect(
+        await el._requestError(
+          res(403, {
+            detail: 'Complete bot verification before using this form.',
+            code: 'TURNSTILE_REQUIRED',
+          }),
+          'fallback',
+          true
+        )
+      ).toBe('Complete bot verification before using this form.');
+    });
+
+    it('completes Turnstile verification via gate iframe for uppercase formId and retries schema, submit, and delete with proof header', async () => {
+      document.body.appendChild(el);
+      try {
+        el.formId = 'FORM-1';
+        el.render();
+        const turnstile403 = () => ({
+          ok: false,
+          status: 403,
+          json: () =>
+            Promise.resolve({
+              detail: 'Complete bot verification before using this form.',
+              code: 'TURNSTILE_REQUIRED',
+            }),
+        });
+        globalThis.fetch
+          .mockResolvedValueOnce(turnstile403())
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                form: { name: 'Public Form' },
+                schema: { components: [] },
+              }),
+          });
+
+        const loadPromise = el._loadSchema();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const iframe = el._root.querySelector(
+          '#turnstile-gate-container iframe'
+        );
+        expect(iframe).not.toBeNull();
+        expect(iframe.src).toContain(
+          `/webcomponents/v1/public/FORM-1/turnstile-gate?origin=${encodeURIComponent(globalThis.location.origin)}`
+        );
+
+        // Ignore spoofed messages from another origin
+        globalThis.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://evil.example',
+            source: iframe.contentWindow,
+            data: {
+              type: 'chefs-turnstile:verified',
+              formId: 'form-1',
+              proof: 'bad',
+            },
+          })
+        );
+        globalThis.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://chefs.example',
+            source: iframe.contentWindow,
+            data: {
+              type: 'chefs-turnstile:verified',
+              formId: 'form-1',
+              proof: 'signed-proof-jwt',
+            },
+          })
+        );
+
+        await loadPromise;
+        expect(
+          el._root.querySelector('#turnstile-gate-container iframe')
+        ).toBeNull();
+        expect(globalThis.fetch).toHaveBeenNthCalledWith(
+          2,
+          'https://chefs.example/app/webcomponents/v1/public/FORM-1/schema',
+          { headers: { 'X-Chefs-Turnstile-Proof': 'signed-proof-jwt' } }
+        );
+
+        // Concurrent submit + file delete share a single verification prompt
+        el.autoReloadOnSubmit = false;
+        globalThis.fetch.mockImplementation(async (url, opts) => {
+          const proof = opts?.headers?.['X-Chefs-Turnstile-Proof'];
+          if (proof !== 'fresh-proof-jwt') return turnstile403();
+          if (url.endsWith('/submit')) {
+            return {
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  id: 'sub-1',
+                  confirmationId: 'CONF',
+                  createdAt: '2026-12-03T00:00:00Z',
+                  draft: false,
+                }),
+            };
+          }
+          return { ok: true };
+        });
+        const submitPromise = el._manualSubmit({ data: { a: 1 } }, true);
+        const deletePromise = el._handleFileDelete({ id: 'file-1' });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const sharedIframe = el._root.querySelector(
+          '#turnstile-gate-container iframe'
+        );
+        expect(sharedIframe).not.toBeNull();
+        globalThis.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://chefs.example',
+            source: sharedIframe.contentWindow,
+            data: {
+              type: 'chefs-turnstile:verified',
+              formId: 'form-1',
+              proof: 'fresh-proof-jwt',
+            },
+          })
+        );
+        await Promise.all([submitPromise, deletePromise]);
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+          'https://chefs.example/app/webcomponents/v1/public/FORM-1/submit',
+          expect.objectContaining({
+            headers: expect.objectContaining({
+              'X-Chefs-Turnstile-Proof': 'fresh-proof-jwt',
+            }),
+          })
+        );
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+          'https://chefs.example/app/webcomponents/v1/public/FORM-1/files/file-1',
+          expect.objectContaining({
+            method: 'DELETE',
+            headers: expect.objectContaining({
+              'X-Chefs-Turnstile-Proof': 'fresh-proof-jwt',
+            }),
+          })
+        );
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('cancels an active Turnstile verification when destroyed', async () => {
+      document.body.appendChild(el);
+      try {
+        el.render();
+        const pending = el._requestTurnstileVerification();
+        expect(
+          el._root.querySelector('#turnstile-gate-container iframe')
+        ).not.toBeNull();
+        await el.destroy();
+        await expect(pending).rejects.toThrow(
+          'Bot verification was cancelled.'
+        );
+        expect(
+          el._root.querySelector('#turnstile-gate-container iframe')
+        ).toBeNull();
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('reloads cleanly when reload() is called during an active Turnstile check', async () => {
+      document.body.appendChild(el);
+      try {
+        el.render();
+        el._initFormio = vi.fn().mockResolvedValue(undefined);
+        globalThis.fetch
+          .mockResolvedValueOnce({
+            ok: false,
+            status: 403,
+            json: () =>
+              Promise.resolve({
+                detail: 'Complete bot verification before using this form.',
+                code: 'TURNSTILE_REQUIRED',
+              }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                form: { name: 'Reloaded Form' },
+                schema: { components: [] },
+              }),
+          });
+
+        const firstLoad = el.load().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(
+          el._root.querySelector('#turnstile-gate-container iframe')
+        ).not.toBeNull();
+
+        await el.reload();
+        await firstLoad;
+
+        expect(el.formName).toBe('Reloaded Form');
+        expect(el._initFormio).toHaveBeenCalledTimes(1);
+        expect(el._isBusy).toBe(false);
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('reuses a freshly obtained proof instead of wiping it when a late 403 arrives', async () => {
+      document.body.appendChild(el);
+      try {
+        el.render();
+        el._turnstileProof = 'stale-proof';
+        let releaseLate403;
+        const late403Promise = new Promise((resolve) => {
+          releaseLate403 = resolve;
+        });
+
+        let reqCalls = 0;
+        const turnstile403 = {
+          ok: false,
+          status: 403,
+          json: () =>
+            Promise.resolve({
+              detail: 'Complete bot verification before using this form.',
+              code: 'TURNSTILE_REQUIRED',
+            }),
+        };
+
+        const verifySpy = vi
+          .spyOn(el, '_requestTurnstileVerification')
+          .mockImplementation(async () => {
+            el._turnstileProof = 'fresh-proof';
+            return 'fresh-proof';
+          });
+
+        const reqA = el._fetchWithTurnstile(async () => {
+          reqCalls += 1;
+          return reqCalls === 1 ? turnstile403 : { ok: true, id: 'A' };
+        }, true);
+
+        const reqB = el._fetchWithTurnstile(async () => {
+          if (el._turnstileProof === 'stale-proof') {
+            return late403Promise;
+          }
+          return { ok: true, id: 'B', proof: el._turnstileProof };
+        }, true);
+
+        const resA = await reqA;
+        expect(resA.res).toEqual({ ok: true, id: 'A' });
+        expect(el._turnstileProof).toBe('fresh-proof');
+
+        // Late 403 from reqB (sent with stale-proof) arrives after reqA already refreshed
+        releaseLate403(turnstile403);
+        const resB = await reqB;
+        expect(resB.res).toEqual({
+          ok: true,
+          id: 'B',
+          proof: 'fresh-proof',
+        });
+        expect(verifySpy).toHaveBeenCalledTimes(1);
+        expect(el._turnstileProof).toBe('fresh-proof');
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('opens Turnstile in a modal dialog when a form is already rendered', async () => {
+      document.body.appendChild(el);
+      try {
+        el.render();
+        el.formioInstance = { destroy: vi.fn() };
+        const showModalSpy = vi.fn();
+        const closeSpy = vi.fn();
+        const origCreate = FormViewerUtils.createElement;
+        const createSpy = vi
+          .spyOn(FormViewerUtils, 'createElement')
+          .mockImplementation((tag, attrs) => {
+            const node = origCreate(tag, attrs);
+            if (tag === 'dialog') {
+              node.showModal = showModalSpy;
+              node.close = closeSpy;
+              Object.defineProperty(node, 'open', {
+                value: true,
+                configurable: true,
+              });
+            }
+            return node;
+          });
+
+        const pending = el._requestTurnstileVerification();
+        expect(showModalSpy).toHaveBeenCalledTimes(1);
+        const dialog = el._root.querySelector(
+          '#turnstile-gate-container dialog'
+        );
+        expect(dialog).not.toBeNull();
+
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        await expect(pending).rejects.toThrow(
+          'Bot verification was cancelled.'
+        );
+        expect(closeSpy).toHaveBeenCalledTimes(1);
+        expect(
+          el._root.querySelector('#turnstile-gate-container dialog')
+        ).toBeNull();
+        createSpy.mockRestore();
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('rejects submit() when a network error occurs', async () => {
+      el.formioInstance = {
+        submission: { data: { field: 'value' } },
+      };
+      globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      await expect(el.submit()).rejects.toThrow('Failed to fetch');
+      expect(errors).toContain('Failed to fetch');
+      expect(el._isBusy).toBe(false);
     });
 
     it.each([
