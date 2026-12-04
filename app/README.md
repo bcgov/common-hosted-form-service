@@ -80,13 +80,14 @@ form, or its tenant. With missing credentials, those forms stay closed.
 In Admin Feature Flags, open Turnstile and select Hostnames to override the
 deployment list. Enter the CHEFS route hostname and each approved HTTPS parent
 hostname. Use bare hostnames without schemes, ports, paths, or wildcards.
+Each DNS hostname also approves its subdomains at any depth.
 Select **Use deployment defaults** to discard the override.
 
 CHEFS compares Cloudflare's reported widget hostname with the effective list.
 Keep the CHEFS hostname configured in the Cloudflare widget as well. The same
 list is used for `Content-Security-Policy: frame-ancestors` on the shared CHEFS
 frontend while the master switch is on. Browsers permit same-origin framing
-and framing from listed HTTPS hosts. Anonymous web component embeds of
+and framing from listed HTTPS hosts and their subdomains. Anonymous web component embeds of
 protected forms must use the hosted form URL to complete verification.
 
 The verification cookie lasts 15 minutes and is scoped to the form, the

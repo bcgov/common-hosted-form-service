@@ -109,6 +109,21 @@ test('issues and validates a signed cookie bound to the form and submitter', asy
   await expect(serviceUnderTest.requireProof(request({ headers }), form)).rejects.toMatchObject({ status: 403 });
 });
 
+test('accepts a nested subdomain for challenge verification and proof reuse', async () => {
+  const hostname = 'nested.forms.test.example.com';
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname, cdata: formId } });
+  const cookie = await serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form);
+  const req = request({ headers: { cookie: `${cookie.name}=${cookie.value}` } });
+
+  await expect(serviceUnderTest.requireProof(req, form)).resolves.toMatchObject({ hostname });
+});
+
+test.each(['fake-test.example.com', 'test.example.com.other.example'])('rejects the lookalike hostname %s', async (hostname) => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname, cdata: formId } });
+
+  await expect(serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form)).rejects.toMatchObject({ status: 403 });
+});
+
 test('revokes issued proofs when their verified hostname is removed', async () => {
   jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname: 'LOCALHOST', cdata: formId } });
   const cookie = await serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form);

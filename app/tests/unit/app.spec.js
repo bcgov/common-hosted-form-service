@@ -51,7 +51,7 @@ describe('app error handling', () => {
     try {
       for (const path of ['/app/?r=/app/form/submit', '/app/%69ndex.html']) {
         const res = await request(app).get(path);
-        expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' https://approved.example");
+        expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' https://approved.example https://*.approved.example");
         expect(res.headers['cache-control']).toBe('no-store');
       }
     } finally {

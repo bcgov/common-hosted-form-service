@@ -1,4 +1,5 @@
 const { createHmac } = require('node:crypto');
+const { isIP } = require('node:net');
 const axios = require('axios');
 const config = require('config');
 const jwt = require('jsonwebtoken');
@@ -20,6 +21,8 @@ const requiresVerification = async (form) =>
 
 const cookieName = (formId) => COOKIE_PREFIX + formId.toLowerCase();
 const identity = (req) => (req.currentUser.public ? 'public' : req.currentUser.id);
+
+const isAllowedHostname = (hostname, allowedHostnames) => allowedHostnames.some((allowed) => hostname === allowed || (!isIP(allowed) && hostname.endsWith(`.${allowed}`)));
 
 async function getProof(req, formId) {
   const prefix = cookieName(formId) + '=';
@@ -43,7 +46,7 @@ async function getProof(req, formId) {
     }
     if (typeof proof.jti === 'string' && /^[a-f0-9]{64}$/.test(proof.jti) && Number.isInteger(proof.exp) && typeof proof.hostname === 'string') {
       hostnames ??= await featureService.getTurnstileHostnames();
-      if (hostnames.includes(proof.hostname)) return proof;
+      if (isAllowedHostname(proof.hostname, hostnames)) return proof;
     }
   }
   return null;
@@ -65,8 +68,8 @@ async function hasUsableProof(req, formId) {
 
 async function widgetKeys() {
   const keys = config.get('turnstile');
-  const hostnames = new Set(await featureService.getTurnstileHostnames());
-  if (!keys.siteKey || !keys.secretKey || hostnames.size === 0) {
+  const hostnames = await featureService.getTurnstileHostnames();
+  if (!keys.siteKey || !keys.secretKey || hostnames.length === 0) {
     throw new Problem(500, { detail: 'Bot verification is currently unavailable.' });
   }
   return { ...keys, hostnames };
@@ -102,7 +105,7 @@ async function verifyChallenge(req, form) {
   const actionMismatch = result?.action !== ACTION;
   const cdataMismatch = result?.cdata !== formId;
   const hostname = typeof result?.hostname === 'string' ? result.hostname.toLowerCase() : '';
-  const hostnameMismatch = !hostnames.has(hostname);
+  const hostnameMismatch = !isAllowedHostname(hostname, hostnames);
   if (result?.success !== true || actionMismatch || cdataMismatch || hostnameMismatch) {
     const errorCodes = result?.['error-codes'];
     log.warn('Turnstile Siteverify response rejected', {

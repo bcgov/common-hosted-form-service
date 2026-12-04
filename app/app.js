@@ -1,3 +1,4 @@
+const { isIP } = require('node:net');
 const compression = require('compression');
 const config = require('config');
 const express = require('express');
@@ -151,7 +152,7 @@ app.use(staticFilesPath, async (req, res, next) => {
     }
     if (documentPath === '/' || documentPath === '/index.html') {
       const hostnames = await featureService.getTurnstileHostnames();
-      const ancestors = ["'self'", ...hostnames.map((hostname) => `https://${hostname}`)];
+      const ancestors = ["'self'", ...hostnames.flatMap((hostname) => (isIP(hostname) ? [`https://${hostname}`] : [`https://${hostname}`, `https://*.${hostname}`]))];
       res.append('Content-Security-Policy', `frame-ancestors ${ancestors.join(' ')}`);
       res.set('Cache-Control', 'no-store');
     }
