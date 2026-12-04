@@ -185,13 +185,18 @@ it('Submission revise status Assignment', () => {
     contains('Submit to Email').should('be.visible');
     cy.get('[data-test="featureFlags-table"] > .v-table__wrapper > table > tbody > :nth-child(4) > :nth-child(2)').
     contains('Allow form submissions to be delivered to a configured email address.').should('be.visible');
-    //Check all features enabled to every forms(Universal)
-    cy.get('input[type="checkbox"]').should('have.length', 5);
+    cy.get('[data-test="featureFlags-table"] > .v-table__wrapper > table > tbody > :nth-child(5) > :nth-child(1)').
+    contains('Turnstile').should('be.visible');
+    cy.get('[data-test="featureFlags-table"] > .v-table__wrapper > table > tbody > :nth-child(5) > :nth-child(2)').
+    contains('Bot verification for eligible Public and Basic BCeID forms. Listed forms and tenants are exempt.').should('be.visible');
+    // Check all feature flag Universal switches are rendered
+    cy.get('[data-test="featureFlags-table"] input[type="checkbox"]').should('have.length', 5);
     //Manage button exist for all features
     cy.get('[data-test="featureFlags-manage-documentGenerationV2"]').should('be.visible');
     cy.get('[data-test="featureFlags-manage-documentGenerationV3"]').should('be.visible');
     cy.get('[data-test="featureFlags-manage-offlineForms"]').should('be.visible');
     cy.get('[data-test="featureFlags-manage-submitToEmail"]').should('be.visible');
+    cy.get('[data-test="featureFlags-manage-turnstile"]').should('be.visible');
     //Set up a form to use DocumentGenerationV3
     cy.get('[data-test="featureFlags-manage-documentGenerationV3"]').click();
     cy.get('[data-test="featureFlags-form-input"] input').type(formId);
@@ -204,10 +209,10 @@ it('Submission revise status Assignment', () => {
     cy.contains('code', formId).should('not.exist');
     //Save the changes
     cy.get('.v-card-actions > div > .v-btn').should('be.visible').click();
-    //Check all features enabled back to every forms(Universal)
-    cy.get('input[type="checkbox"]').should('have.length', 6);
+    // Check all feature flag Universal switches remain rendered
+    cy.get('[data-test="featureFlags-table"] input[type="checkbox"]').should('have.length', 5);
     //Enable submit to email feature for the form
-    cy.get('input[type="checkbox"]').eq(4).check({ force: true });
+    cy.get('[data-test="featureFlags-allowAll-submitToEmail"] input[type="checkbox"]').check({ force: true });
     //Configure submit to Email export
     cy.visit(`/${depEnv}/form/manage?f=${formId}`);
     cy.get('[data-test="canAllowEditFormSettings"]').click();
