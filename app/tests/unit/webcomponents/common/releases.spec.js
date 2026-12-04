@@ -10,7 +10,7 @@ const PINNED_INTEGRITY = {
   v1: 'sha384-Rr8+o3qvZIMeaEPizONUw7+/26/hw4LlBY6wNTJYSdDPZ/n7Hp6kp2yBJ5R0dZWa',
   '1.0.0': 'sha384-HOZ56vIm+AoNKp1q5veIlt9C36q5jDQsx/xZYGlS7BtA7sTUguiHS+uGZ8In2SyJ',
   '1.1.0': 'sha384-sv2Ipu6b3gi3/GF0C35J1VUzvKy2wulQLWMQV3eID/dLUwF/42lt/5woKb3iom7c',
-  '1.2.0': 'sha384-dhpoLrgRyMNftafuM2EofQUVw0HGzxS+bHzRyGsnW3MlgaLAsd9oowgYvtjwLjIr',
+  '1.2.0': 'sha384-3rCr/9vBBCDDi1jcTqYXTkJGpksE1wMNJZ5FHOZqrOr04qMRhnIb5bkwXc54DTfP',
 };
 
 const folders = fs

@@ -124,7 +124,7 @@ A form that uses the Public login option can be embedded without an API key or g
 ```html
 <script
   src="https://<chefs-host>/app/embed/1.2.0/chefs-form-viewer-embed.min.js?form-id=<formId>"
-  integrity="sha384-ZKsxv13ZmnuHqZIrPrrsrV1MmZDL9HRkuub2SBkSI+dYstDC1sugvbEw4JiDEHMa"
+  integrity="sha384-ZG/avaU3SKkSm9PNzfrDjxFnhB2s6lDyjYw3qbcEkL5NJHMPCbxKQGZJhEDRMs/y"
   crossorigin="anonymous"
 ></script>
 ```
