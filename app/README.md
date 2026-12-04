@@ -78,8 +78,8 @@ unless exempted under Admin Feature Flags (by form or tenant). With missing
 credentials, protected forms stay closed.
 
 CHEFS compares Cloudflare's reported widget hostname against
-`TURNSTILE_HOSTNAMES`. Keep the CHEFS hostname configured in the Cloudflare
-widget as well.
+`TURNSTILE_HOSTNAMES`. Each DNS hostname covers itself and its subdomains.
+Keep the CHEFS hostname configured in the Cloudflare widget as well.
 
 The verification cookie lasts 15 minutes and is scoped to the form and current
 CHEFS identity. Secure cookies use `SameSite=None` and `Partitioned` so HTTPS

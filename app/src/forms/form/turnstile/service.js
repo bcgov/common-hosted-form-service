@@ -1,4 +1,5 @@
 const { createHmac } = require('node:crypto');
+const { isIP } = require('node:net');
 const axios = require('axios');
 const config = require('config');
 const jwt = require('jsonwebtoken');
@@ -92,13 +93,11 @@ async function hasUsableProof(req, formId) {
 
 function widgetKeys() {
   const keys = config.get('turnstile');
-  const hostnames = new Set(
-    (keys.hostnames ?? '')
-      .split(',')
-      .map((hostname) => hostname.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  if (!keys.siteKey || !keys.secretKey || hostnames.size === 0) {
+  const hostnames = (keys.hostnames ?? '')
+    .split(',')
+    .map((hostname) => hostname.trim().toLowerCase())
+    .filter(Boolean);
+  if (!keys.siteKey || !keys.secretKey || hostnames.length === 0) {
     throw new Problem(500, { detail: 'Bot verification is currently unavailable.' });
   }
   return { ...keys, hostnames };
@@ -134,7 +133,7 @@ async function verifySiteverifyToken(token, formId) {
   const actionMismatch = result?.action !== ACTION;
   const cdataMismatch = result?.cdata !== formId;
   const hostname = typeof result?.hostname === 'string' ? result.hostname.toLowerCase() : '';
-  const hostnameMismatch = !hostnames.has(hostname);
+  const hostnameMismatch = !hostnames.some((allowed) => hostname === allowed || (!isIP(allowed) && hostname.endsWith(`.${allowed}`)));
   if (result?.success !== true || actionMismatch || cdataMismatch || hostnameMismatch) {
     const errorCodes = result?.['error-codes'];
     log.warn('Turnstile Siteverify response rejected', {

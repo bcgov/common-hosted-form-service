@@ -42,6 +42,21 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+test('accepts a nested subdomain of an allowed widget hostname', async () => {
+  const hostname = 'nested.forms.test.example.com';
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname, cdata: formId } });
+
+  await expect(serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form)).resolves.toMatchObject({
+    name: expect.stringMatching(/^chefs_turnstile_/),
+  });
+});
+
+test.each(['fake-test.example.com', 'test.example.com.other.example'])('rejects the lookalike hostname %s', async (hostname) => {
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { success: true, action: 'chefs_submit', hostname, cdata: formId } });
+
+  await expect(serviceUnderTest.verifyChallenge(request({ body: { token: 'cloudflare-token' } }), form)).rejects.toMatchObject({ status: 403 });
+});
+
 test('allows protected forms to load and submit while Turnstile is off', async () => {
   featureService.isEnabled.mockRestore();
   config.get.mockImplementation((key) => {
