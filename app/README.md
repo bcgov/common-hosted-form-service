@@ -83,7 +83,11 @@ widget as well.
 
 The verification cookie lasts 15 minutes and is scoped to the form and current
 CHEFS identity. Secure cookies use `SameSite=None` and `Partitioned` so HTTPS
-iframe sessions can complete verification. Keyless Public web component embeds
+iframe sessions can complete verification. Append `minimal=true` to a hosted
+form URL (for example `/app/form/submit?f=<formId>&minimal=true`) to hide the
+CHEFS header, navigation bar, enterprise banner, and footer across submit-mode
+screens while keeping the form and Turnstile verification dialog visible.
+Keyless Public web component embeds
 (release 1.2.0+) complete verification through a CHEFS-hosted Turnstile gate
 iframe restricted by `Content-Security-Policy: frame-ancestors` to the form's
 configured allowed origins, and send the signed proof in
