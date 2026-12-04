@@ -3,16 +3,17 @@ jest.mock('../../../../src/forms/common/models', () => ({
   FeatureFlag: { query: jest.fn() },
   FeatureFlagForm: { query: jest.fn() },
   FeatureFlagTenant: { query: jest.fn() },
+  FormTenant: { query: jest.fn() },
 }));
 
 const config = require('config');
-const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant } = require('../../../../src/forms/common/models');
+const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant, FormTenant } = require('../../../../src/forms/common/models');
 const service = require('../../../../src/forms/feature/service');
 
 // A chainable, awaitable Objection-query stub that resolves to `value`.
 const queryStub = (value) => {
   const q = { then: (resolve) => resolve(value) };
-  ['modify', 'first', 'orderBy', 'where', 'findById', 'patch', 'delete', 'insert'].forEach((m) => {
+  ['modify', 'first', 'orderBy', 'where', 'findById', 'patch', 'delete', 'insert', 'select', 'whereIn'].forEach((m) => {
     q[m] = jest.fn(() => q);
   });
   return q;
@@ -125,6 +126,62 @@ describe('isAllowed', () => {
     FeatureFlag.query.mockReturnValue(queryStub({ id: 'f1', allowAll: true }));
     expect(await service.isAllowed('offlineForms', { formId: FORM_ID })).toBe(true);
     expect(FeatureFlagForm.query).not.toHaveBeenCalled();
+  });
+
+  it('fails closed in isAllowed and resolve when the turnstile flag row is missing', async () => {
+    config.has.mockReturnValue(true);
+    config.get.mockReturnValue(true);
+    FeatureFlag.query.mockReturnValue(queryStub(undefined));
+    expect(await service.isAllowed('turnstile', { formId: FORM_ID })).toBe(true);
+    await expect(service.resolve('turnstile', { formId: FORM_ID })).resolves.toEqual({
+      code: 'turnstile',
+      enabled: true,
+      allowAll: true,
+      allowed: true,
+      active: true,
+    });
+  });
+
+  it('exempts a direct tenantId on a denylist flag', async () => {
+    const flag = { id: 'f1', code: 'turnstile', allowAll: true, mode: 'denylist' };
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagTenant.query.mockReturnValueOnce(queryStub({ id: 'ft1' }));
+    await expect(service.isAllowed('turnstile', { tenantId: TENANT_ID })).resolves.toBe(false);
+  });
+
+  it('protects denylist flags by default and exempts listed forms, tenants, or stored form tenants', async () => {
+    const flag = { id: 'f1', code: 'turnstile', allowAll: true, mode: 'denylist' };
+    config.has.mockReturnValue(true);
+    config.get.mockReturnValue(true);
+
+    // Not listed -> active
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagForm.query.mockReturnValueOnce(queryStub(undefined));
+    FormTenant.query.mockReturnValueOnce(queryStub([]));
+    FeatureFlagTenant.query.mockReturnValueOnce(queryStub(undefined));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(true);
+
+    // Form listed -> exempt
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag));
+    FeatureFlagForm.query.mockReturnValueOnce(queryStub({ id: 'ff1' }));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
+
+    // Stored form tenant listed -> exempt in both isAllowed and check
+    const formTenantQuery = queryStub([{ tenantId: TENANT_ID }]);
+    const tenantFlagQuery = queryStub({ featureFlagId: flag.id });
+    FormTenant.query.mockReturnValue(formTenantQuery);
+    FeatureFlagForm.query.mockReturnValueOnce(queryStub(undefined)).mockReturnValueOnce(queryStub([]));
+    FeatureFlagTenant.query.mockReturnValueOnce(tenantFlagQuery).mockReturnValueOnce(queryStub([{ featureFlagId: flag.id }]));
+    FeatureFlag.query.mockReturnValueOnce(queryStub(flag)).mockReturnValueOnce(queryStub([flag]));
+
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
+    await expect(service.check({ formId: FORM_ID })).resolves.toEqual({ turnstile: false });
+    expect(formTenantQuery.modify).toHaveBeenCalledWith('filterFormId', FORM_ID);
+    expect(tenantFlagQuery.whereIn).toHaveBeenCalledWith('tenantId', formTenantQuery);
+
+    // allowAll false on denylist -> inactive for all forms
+    FeatureFlag.query.mockReturnValueOnce(queryStub({ ...flag, allowAll: false }));
+    await expect(service.isAllowed('turnstile', { formId: FORM_ID })).resolves.toBe(false);
   });
 });
 

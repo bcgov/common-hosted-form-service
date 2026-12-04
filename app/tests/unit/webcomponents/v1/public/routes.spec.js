@@ -1,3 +1,5 @@
+const axios = require('axios');
+const config = require('config');
 const express = require('express');
 const request = require('supertest');
 
@@ -21,6 +23,7 @@ const authService = require('../../../../../src/forms/auth/service');
 const fileController = require('../../../../../src/forms/file/controller');
 const fileService = require('../../../../../src/forms/file/service');
 const formService = require('../../../../../src/forms/form/service');
+const featureService = require('../../../../../src/forms/feature/service');
 const submissionService = require('../../../../../src/forms/submission/service');
 const webcomponentSettingsService = require('../../../../../src/forms/form/webcomponentSettings/service');
 const webcomponentRouter = require('../../../../../src/webcomponents');
@@ -83,11 +86,97 @@ describe('webcomponents/v1/public routes', () => {
     app.use(express.json());
     app.use('/webcomponents', webcomponentRouter);
     // eslint-disable-next-line no-unused-vars
-    app.use((err, _req, res, _next) => res.status(err.status || 500).json({ detail: err.detail || err.message }));
+    app.use((err, _req, res, _next) => res.status(err.status || 500).json({ detail: err.detail || err.message, code: err.code }));
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('Turnstile protection on anonymous web component routes', () => {
+    const fileId = '55555555-5555-4555-8555-555555555555';
+    const path = `/webcomponents/v1/public/${publicForm}`;
+
+    beforeEach(() => {
+      jest.spyOn(featureService, 'isEnabled').mockImplementation((code) => code === 'turnstile');
+      jest.spyOn(featureService, 'isAllowed').mockResolvedValue(true);
+      const getConfig = config.get.bind(config);
+      jest.spyOn(config, 'get').mockImplementation((key) => (key === 'turnstile' ? { siteKey: 'site-key', secretKey: 'secret-key', hostnames: 'localhost' } : getConfig(key)));
+    });
+
+    it('rejects anonymous component reads, writes, uploads, and deletes without proof', async () => {
+      const schemaRes = await request(app).get(`${path}/schema`).set('Origin', allowedOrigin).expect(403);
+      expect(schemaRes.body.code).toBe('TURNSTILE_REQUIRED');
+      const submitRes = await request(app).post(`${path}/submit`).set('Origin', allowedOrigin).send(body).expect(403);
+      expect(submitRes.body.code).toBe('TURNSTILE_REQUIRED');
+      const uploadRes = await request(app).post(`${path}/files`).set('Origin', allowedOrigin).expect(403);
+      expect(uploadRes.body.code).toBe('TURNSTILE_REQUIRED');
+      const deleteRes = await request(app).delete(`${path}/files/${fileId}`).set('Origin', allowedOrigin).expect(403);
+      expect(deleteRes.body.code).toBe('TURNSTILE_REQUIRED');
+      expectNoHandler();
+      expect(mockUploads).toHaveLength(0);
+      expect(formService.createSubmission).not.toHaveBeenCalled();
+    });
+
+    it('serves a CSP-restricted turnstile gate, verifies tokens, and accepts origin-bound proof headers', async () => {
+      await request(app).get(`${path}/turnstile-gate`).query({ origin: 'https://evil.example' }).expect(403);
+
+      const gateRes = await request(app).get(`${path}/turnstile-gate`).query({ origin: allowedOrigin }).expect(200);
+      expect(gateRes.headers['cache-control']).toBe('no-store');
+      expect(gateRes.headers['content-security-policy']).toContain(`frame-ancestors 'self' ${allowedOrigin}`);
+      expect(gateRes.text).toContain('site-key');
+
+      jest.spyOn(axios, 'post').mockResolvedValue({
+        data: { success: true, action: 'chefs_submit', hostname: 'localhost', cdata: publicForm },
+      });
+      await request(app).post(`${path}/turnstile`).send({ token: 'cf-token', origin: 'https://evil.example' }).expect(403);
+
+      const verifyRes = await request(app).post(`${path}/turnstile`).send({ token: 'cf-token', origin: allowedOrigin }).expect(200);
+      expect(verifyRes.body.verified).toBe(true);
+      const { proof } = verifyRes.body;
+      expect(typeof proof).toBe('string');
+
+      await request(app).get(`${path}/schema`).set('Origin', allowedOrigin).set('X-Chefs-Turnstile-Proof', proof).expect(200);
+      await request(app).post(`${path}/submit`).set('Origin', allowedOrigin).set('X-Chefs-Turnstile-Proof', proof).send(body).expect(201);
+      expect(formService.createSubmission).toHaveBeenCalledWith(
+        'version-1',
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          ownUploadsOnly: true,
+          turnstileProof: expect.objectContaining({ origin: allowedOrigin, sub: 'public' }),
+        })
+      );
+
+      jest.spyOn(fileService, 'deleteUnsubmittedUpload').mockResolvedValue();
+      await request(app).delete(`${path}/files/${fileId}`).set('Origin', allowedOrigin).set('X-Chefs-Turnstile-Proof', proof).expect(202);
+
+      formService.readPublishedForm.mockResolvedValueOnce({
+        id: publicForm,
+        name: 'Form',
+        active: true,
+        identityProviders: [{ code: 'public' }],
+        versions: [{ id: 'version-1', schema: fileSchema }],
+      });
+      jest.spyOn(fileController, 'create').mockImplementationOnce((_req, res) => res.status(201).json({ id: fileId }));
+      await request(app).post(`${path}/files`).set('Origin', allowedOrigin).set('X-Chefs-Turnstile-Proof', proof).expect(201);
+      expect(mockUploads).toEqual([publicForm]);
+    });
+
+    it('renders unavailable HTML on turnstile-gate when Turnstile credentials are missing', async () => {
+      const getConfig = config.get.bind(config);
+      config.get.mockImplementation((key) => (key === 'turnstile' ? { siteKey: '', secretKey: '', hostnames: '' } : getConfig(key)));
+      const gateRes = await request(app).get(`${path}/turnstile-gate`).query({ origin: allowedOrigin }).expect(200);
+      expect(gateRes.headers['content-type']).toMatch(/text\/html/);
+      expect(gateRes.text).toContain('"unavailable":true');
+    });
+
+    it('allows exempted forms without proof and marks gate as not required', async () => {
+      featureService.isAllowed.mockResolvedValue(false);
+      await request(app).get(`${path}/schema`).set('Origin', allowedOrigin).expect(200);
+      const gateRes = await request(app).get(`${path}/turnstile-gate`).query({ origin: allowedOrigin }).expect(200);
+      expect(gateRes.text).toContain('"required":false');
+    });
   });
 
   describe('GET /:formId/schema', () => {

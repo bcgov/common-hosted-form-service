@@ -1528,10 +1528,37 @@ describe('Turnstile on protected submission routes', () => {
 
   beforeEach(() => {
     isEnabled = jest.spyOn(featureService, 'isEnabled').mockImplementation((code) => code === 'turnstile');
+    jest.spyOn(featureService, 'isAllowed').mockResolvedValue(true);
   });
 
   afterEach(() => {
     isEnabled.mockRestore();
+    featureService.isAllowed.mockRestore();
+  });
+
+  it('requires proof before returning a protected form version schema to a submitter', async () => {
+    service.readFormIdentityProviders.mockResolvedValueOnce({ id: formId, identityProviders: [{ code: 'public' }] });
+
+    const response = await appRequest.get(`${basePath}/${formId}/versions/${formVersionId}`).set('Authorization', bearerAuth);
+
+    expect(response.statusCode).toBe(403);
+    expect(response.body.code).toBe('TURNSTILE_REQUIRED');
+    expect(response.body.schema).toBeUndefined();
+  });
+
+  it('allows form designers with DESIGN_READ to read a form version without Turnstile proof', async () => {
+    userAccess.currentUser.mockImplementationOnce((req, _res, next) => {
+      req.currentUser = { id: 'designer', idpUserId: 'designer', public: false };
+      req.formPermissions = ['form_read', 'design_read'];
+      next();
+    });
+    service.readFormIdentityProviders.mockClear();
+
+    const response = await appRequest.get(`${basePath}/${formId}/versions/${formVersionId}`).set('Authorization', bearerAuth);
+
+    expect(response.statusCode).toBe(200);
+    expect(service.readFormIdentityProviders).not.toHaveBeenCalled();
+    expect(service.readVersion).toHaveBeenCalledWith(formVersionId);
   });
 
   it.each([

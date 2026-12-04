@@ -34,7 +34,7 @@ const service = {
     const submissionData = await submissionService.read(id);
     validateFormSubmissionSchedule(submissionData.form);
     if (submissionData.submission?.draft || willSubmit) {
-      const proof = turnstileService.requireProof({ currentUser, headers: { cookie } }, submissionData.form);
+      const proof = await turnstileService.requireProof({ currentUser, headers: { cookie } }, submissionData.form, { preferUnspent: true });
       await turnstileAllowance.consume(trx, proof);
     }
   },

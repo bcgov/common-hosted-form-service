@@ -38,6 +38,13 @@ const isFormSubmitMode = computed(() => {
   return route && route.meta && route.meta.formSubmitMode;
 });
 
+const isMinimalMode = computed(() => {
+  return (
+    Boolean(isFormSubmitMode.value) &&
+    String(route?.query?.minimal).toLowerCase() === 'true'
+  );
+});
+
 const isValidRoute = computed(() => {
   return ['FormSubmit', 'FormView', 'FormSuccess'].includes(route.name);
 });
@@ -58,6 +65,7 @@ defineExpose({
   isWidePage,
   setWideLayout,
   isFormSubmitMode,
+  isMinimalMode,
   isWideLayout,
 });
 
@@ -72,9 +80,14 @@ onMounted(async () => {
   <v-layout ref="app" class="app">
     <v-main class="app">
       <BaseNotificationContainer />
-      <BCGovHeader :app-title="appTitle" :form-submit-mode="isFormSubmitMode" />
-      <BCGovNavBar :form-submit-mode="isFormSubmitMode" />
+      <BCGovHeader
+        v-if="!isMinimalMode"
+        :app-title="appTitle"
+        :form-submit-mode="isFormSubmitMode"
+      />
+      <BCGovNavBar v-if="!isMinimalMode" :form-submit-mode="isFormSubmitMode" />
       <BCGovEnterpriseBanner
+        v-if="!isMinimalMode"
         :form-submit-mode="isFormSubmitMode"
         :hide-tenant-ui="!!route?.meta?.hideTenantUI"
       />
@@ -104,7 +117,7 @@ onMounted(async () => {
           <component :is="Component" :class="isWidePage" />
         </transition>
       </RouterView>
-      <BCGovFooter :form-submit-mode="isFormSubmitMode" />
+      <BCGovFooter v-if="!isMinimalMode" :form-submit-mode="isFormSubmitMode" />
       <SyncProgressModal />
       <ReauthRequiredModal />
     </v-main>

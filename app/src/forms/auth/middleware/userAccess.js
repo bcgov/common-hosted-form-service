@@ -236,6 +236,7 @@ const hasFormPermissions = (permissions) => {
         });
       }
 
+      req.formPermissions = form.permissions;
       next();
     } catch (error) {
       next(error);

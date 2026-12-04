@@ -8,6 +8,7 @@ const turnstileService = require('./turnstile/service');
 const fileService = require('../file/service');
 const log = require('../../components/log')(module.filename);
 const submissionTokenService = require('../../components/submissionTokenService');
+const { Permissions } = require('../common/constants');
 
 module.exports = {
   export: async (req, res, next) => {
@@ -87,7 +88,7 @@ module.exports = {
     try {
       const response = await service.readPublishedForm(req.params.formId, req.query);
       res.set('Cache-Control', 'private, no-store');
-      turnstileService.requireProof(req, response);
+      await turnstileService.requireProof(req, response);
       res.status(200).json(response);
     } catch (error) {
       next(error);
@@ -153,6 +154,10 @@ module.exports = {
   },
   readVersion: async (req, res, next) => {
     try {
+      res.set('Cache-Control', 'private, no-store');
+      if (!req.formPermissions?.includes(Permissions.DESIGN_READ)) {
+        await turnstileService.requireSubmissionProof(req);
+      }
       const response = await service.readVersion(req.params.formVersionId);
       res.status(200).json(response);
     } catch (error) {

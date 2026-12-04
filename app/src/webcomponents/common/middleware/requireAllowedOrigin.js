@@ -18,6 +18,7 @@ module.exports = async function requireAllowedOrigin(req, res, next) {
     if (!allowedOrigins.includes(origin)) {
       return next(new Problem(403, { detail: 'This website is not allowed to embed this form.' }));
     }
+    req.allowedOrigin = origin;
     return next();
   } catch (error) {
     return next(error);
