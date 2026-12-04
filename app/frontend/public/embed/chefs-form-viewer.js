@@ -1841,6 +1841,7 @@
     _mountTurnstileIframe(host, iframe, onCancel) {
       if (this.formioInstance) {
         const dialog = FormViewerUtils.createElement('dialog', {
+          'aria-label': 'Bot verification',
           style:
             'border:0;border-radius:6px;padding:0;width:min(520px,92vw);max-width:520px;box-shadow:0 8px 30px rgba(0,0,0,0.3);overflow:hidden;',
         });
