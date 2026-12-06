@@ -176,62 +176,45 @@ it('Checks the Button', () => {
     cy.contains('label[for]', /^Organization$/).invoke("attr", "for").then((inputId) => {
       cy.get(`input[id="${inputId}"]`).should("be.enabled").click();
     });
-    cy.contains("Citizens' Services (CITZ)").should("exist");
-    cy.contains("Agriculture and Food (AF)").should("exist");
-    cy.contains("Attorney General (AG)").should("exist");
-    cy.contains("Crown Agencies and Board Resourcing Office (CABRO)").should(
+    cy.contains(/^Agriculture$/).should("exist");
+    cy.contains("Attorney General").should("exist");
+    cy.contains("Crown Agencies and Board Resourcing Office").should("exist");
+    cy.contains("Crown Agencies Secretariat").should("exist");
+    cy.contains("Compliance & Enforcement Collaborative").should("exist");
+    cy.contains("Corporate Information and Records Management Office").should(
       "exist"
     );
-    cy.contains("Compliance & Enforcement Collaborative (CEC)").should("exist");
-    cy.contains(
-      "Corporate Information and Records Management Office (CIRMO)"
-    ).should("exist");
-    cy.contains("Elections BC(EBC)").should("exist");
-    cy.contains("Education and Child Care (ECC)").should("exist");
-    cy.contains("Emergency Management and Climate Readiness (EMCR)").should(
+    cy.contains("Citizens' Services and Technology").should("exist");
+    cy.contains("Connected Services BC").should("exist");
+    cy.contains("Education and Child Care").should("exist");
+    cy.contains("Energy, Mines and Petroleum Resources").should("exist");
+    cy.contains(/^Environment$/).should("exist");
+    cy.contains("Francophone Affairs Program").should("exist");
+    cy.contains("Finance").should("exist");
+    cy.contains("Forests").should("exist");
+    cy.contains("Government Communications and Public Engagement").should(
       "exist"
     );
-    cy.contains("Environment and Parks (ENV)").should("exist");
-    cy.contains("Finance (FIN)").should("exist");
-    cy.contains("Forests (FOR)").should("exist");
-    cy.contains(
-      "Government Communications and Public Engagement (GCPE)"
-    ).should("exist");
-    cy.contains("Housing and Municipal Affairs (HMA)").should("exist");
-    cy.contains("Health (HLTH)").should("exist");
-    cy.contains("Intergovernmental Relations Secretariat (IGRS)").should(
-      "exist"
-    );
-    cy.contains("Ministry of Infrastructure (INFR)").should("exist");
-    cy.contains("Indigenous Relations & Reconciliation (IRR)").should("exist");
-    cy.contains("Jobs, Economic Development and Innovation (JEDI)").should(
-      "exist"
-    );
-    cy.contains("Labour (LBR)").should("exist");
-    cy.contains("Children and Family Development (MCF)").should("exist");
-    cy.contains("Mining and Critical Materials (MCM)").should("exist");
-    cy.contains("Office of the Comptroller General (OCG)").should("exist");
-    cy.contains("Office of the Chief Information Officer (OCIO)").should(
-      "exist"
-    );
-    cy.contains("Office of the Premier (PREM)").should("exist");
-    cy.contains("BC Public Service Agency (PSA)").should("exist");
-    cy.contains("Public Sector Employers' Council Secretariat (PSECS)").should(
-      "exist"
-    );
-    cy.contains("Post-Secondary Education and Future Skills (PSFS)").should(
-      "exist"
-    );
-    cy.contains("Public Safety and Solicitor General (PSSG)").should("exist");
-    cy.contains("Provincial Treasury (PT)").should("exist");
-    cy.contains("Social Development and Poverty Reduction (SDPR)").should(
-      "exist"
-    );
-    cy.contains("Tourism, Arts, Culture and Sport (TACS)").should("exist");
-    cy.contains("Treasury Board Staff (TB)").should("exist");
-    cy.contains("Transportation and Transit (TRAN)").should("exist");
-    cy.contains("Water, Land and Resource Stewardship (WLRS)").should("exist");
-    cy.contains("Agriculture and Food (AF)").click();
+    cy.contains("Government Chief Risk Office").should("exist");
+    cy.contains("Government Security Office").should("exist");
+    cy.contains("Local Government, Housing, Sport and Culture").should("exist");
+    cy.contains("Health").should("exist");
+    cy.contains("Intergovernmental Relations Secretariat").should("exist");
+    cy.contains("Indigenous Relations and Reconciliation").should("exist");
+    cy.contains("Economic Development and Tourism").should("exist");
+    cy.contains("Children and Family Development").should("exist");
+    cy.contains("Office of the Comptroller General").should("exist");
+    cy.contains("Office of the Premier").should("exist");
+    cy.contains("BC Public Service Agency").should("exist");
+    cy.contains("Public Sector Employers' Council Secretariat").should("exist");
+    cy.contains("Post-Secondary Education and Labour").should("exist");
+    cy.contains("Public Safety and Solicitor General").should("exist");
+    cy.contains("Provincial Treasury").should("exist");
+    cy.contains(/^Social Development$/).should("exist");
+    cy.contains("Treasury Board Staff").should("exist");
+    cy.contains("Transportation and Infrastructure").should("exist");
+    cy.contains("Water, Land and Natural Resource Operations").should("exist");
+    cy.contains(/^Agriculture$/).click();
     //Update form settings
     cy.get('[data-test="canEditForm"]').click();
     //Publish the form
