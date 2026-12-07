@@ -113,10 +113,17 @@ const service = {
     const tenantSet = new Set(tenantMatches.map((r) => r.featureFlagId));
 
     const result = {};
+    let turnstileFlag;
     for (const f of features) {
       const enabled = service.isEnabled(f.code);
       const allowed = f.allowAll || formSet.has(f.id) || tenantSet.has(f.id);
-      result[f.code] = enabled && (allowed || Boolean(f.code === TURNSTILE && validForm && (await findFormTenantFlag(f.id, validForm))));
+      if (enabled && !allowed && f.code === TURNSTILE && validForm) {
+        turnstileFlag = f;
+      }
+      result[f.code] = enabled && allowed;
+    }
+    if (turnstileFlag) {
+      result[TURNSTILE] = Boolean(await findFormTenantFlag(turnstileFlag.id, validForm));
     }
     return result;
   },

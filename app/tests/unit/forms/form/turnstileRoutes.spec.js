@@ -26,11 +26,14 @@ const limits = {
   'server.rateLimit.turnstile.limitStatus': statusLimit,
 };
 const getConfig = config.get.bind(config);
-const configSpy = jest.spyOn(config, 'get').mockImplementation((key) => limits[key] ?? getConfig(key));
+const hasConfig = config.has.bind(config);
+const getConfigSpy = jest.spyOn(config, 'get').mockImplementation((key) => limits[key] ?? getConfig(key));
+const hasConfigSpy = jest.spyOn(config, 'has').mockImplementation((key) => Object.hasOwn(limits, key) || hasConfig(key));
 const router = Router();
 router.use('/forms', require('../../../../src/forms/form/routes'));
 router.use('/submissions', require('../../../../src/forms/submission/routes'));
-configSpy.mockRestore();
+hasConfigSpy.mockRestore();
+getConfigSpy.mockRestore();
 const app = request(expressHelper('/', router));
 
 it('limits verification across both route families before authentication and leaves the status budget available', async () => {

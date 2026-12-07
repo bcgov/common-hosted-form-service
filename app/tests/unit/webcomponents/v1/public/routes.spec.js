@@ -55,6 +55,7 @@ describe('webcomponents/v1/public routes', () => {
   };
 
   beforeEach(() => {
+    jest.spyOn(featureService, 'isEnabled').mockReturnValue(false);
     jest.spyOn(authService, 'readUser').mockResolvedValue({ id: 'public-user-id', username: 'public-user', idpCode: 'public' });
     jest.spyOn(formService, 'readForm').mockImplementation(async (formId) => {
       const form = forms[formId];
