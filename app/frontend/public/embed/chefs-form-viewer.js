@@ -772,6 +772,7 @@
       this._turnstileCancel = null;
       this._turnstilePending = null;
       this._activeLoad = null;
+      this._activeSubmission = null;
 
       // User token lifecycle management (mirrors authToken pattern)
       this.userTokenExpiresAt = null; // Unix timestamp from JWT exp claim
@@ -1089,12 +1090,13 @@
     async _reloadAfterSubmit(lock = null, state = {}) {
       // A removed element would keep timers running that nothing clears
       if (!this.isConnected) return false;
-      if (!this._holdsLock(lock) && !this._acquireBusyLock('reload'))
-        return false;
+      const holdsSubmitLock = this._holdsLock(lock);
+      if (!holdsSubmitLock && !this._acquireBusyLock('reload')) return false;
       // Asked first, so a cancelled load leaves the current form, its state and token refresh as they are
       if (!this._proceedWithLoad()) return false;
       Object.assign(this, state);
       this._log.info('reload:afterSubmit');
+      if (holdsSubmitLock) this._activeSubmission = null;
       try {
         await this.destroy();
       } catch (error) {
@@ -1428,11 +1430,16 @@
       if (!this._acquireBusyLock(actionName)) return;
       const lock = Symbol(actionName);
       this._lockOwner = lock;
-      try {
-        await this._programmaticSubmit(isSubmit, lock);
-      } finally {
-        if (this._lockOwner === lock) this._releaseBusyLock();
-      }
+      const run = (async () => {
+        try {
+          await this._programmaticSubmit(isSubmit, lock);
+        } finally {
+          if (this._lockOwner === lock) this._releaseBusyLock();
+          if (this._activeSubmission === run) this._activeSubmission = null;
+        }
+      })();
+      this._activeSubmission = run;
+      return run;
     }
 
     /**
@@ -1627,12 +1634,18 @@
         this._userTokenRefreshTimer = null;
       }
       const activeLoad = this._turnstileCancel ? this._activeLoad : null;
+      const activeSubmission = this._turnstileCancel
+        ? this._activeSubmission
+        : null;
       if (this._turnstileCancel) {
         this._turnstileCancel();
         this._turnstileCancel = null;
       }
       if (activeLoad) {
         await activeLoad.catch(() => {});
+      }
+      if (activeSubmission) {
+        await activeSubmission.catch(() => {});
       }
       if (this.formioInstance?.destroy) this.formioInstance.destroy();
       this.formioInstance = null;

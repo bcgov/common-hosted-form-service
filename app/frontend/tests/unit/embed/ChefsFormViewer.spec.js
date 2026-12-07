@@ -4353,6 +4353,60 @@ describe('ChefsFormViewer internals', () => {
       }
     });
 
+    it('reloads cleanly when reload() is called during an active Turnstile check on submit()', async () => {
+      document.body.appendChild(el);
+      try {
+        el.render();
+        const initialDestroy = vi.fn();
+        const reloadedInstance = { destroy: vi.fn() };
+        el.formioInstance = {
+          submission: { data: { field: 'value' } },
+          destroy: initialDestroy,
+        };
+        el._initFormio = vi.fn().mockImplementation(async () => {
+          el.formioInstance = reloadedInstance;
+        });
+        globalThis.fetch
+          .mockResolvedValueOnce({
+            ok: false,
+            status: 403,
+            json: () =>
+              Promise.resolve({
+                detail: 'Complete bot verification before using this form.',
+                code: 'TURNSTILE_REQUIRED',
+              }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                form: { name: 'Reloaded Form' },
+                schema: { components: [] },
+              }),
+          });
+
+        const activeSubmit = el.submit().catch((err) => err);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(
+          el._root.querySelector('#turnstile-gate-container iframe')
+        ).not.toBeNull();
+
+        await el.reload();
+        const submitError = await activeSubmit;
+
+        expect(submitError).toBeInstanceOf(Error);
+        expect(submitError.message).toBe('Bot verification was cancelled.');
+        expect(initialDestroy).toHaveBeenCalledTimes(1);
+        expect(el.formName).toBe('Reloaded Form');
+        expect(el._initFormio).toHaveBeenCalledTimes(1);
+        expect(el.formioInstance).toBe(reloadedInstance);
+        expect(el._isBusy).toBe(false);
+        expect(el._activeSubmission).toBeNull();
+      } finally {
+        el.remove();
+      }
+    });
+
     it('reuses a freshly obtained proof instead of wiping it when a late 403 arrives', async () => {
       document.body.appendChild(el);
       try {
@@ -4441,6 +4495,7 @@ describe('ChefsFormViewer internals', () => {
           '#turnstile-gate-container dialog'
         );
         expect(dialog).not.toBeNull();
+        expect(dialog.getAttribute('aria-label')).toBe('Bot verification');
 
         dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
         await expect(pending).rejects.toThrow(

@@ -9,7 +9,7 @@
   // A release build replaces these with its version and the SRI hashes of its files
   const RELEASE = {
     version: "1.2.0",
-    integrity: {"assets/chefs-assets/BCSans-Bold-DLThXedW.woff":"sha384-ih9r0htFmEVdgplhtPw7f3NWCMLZHGLWlmw54IkPAQBGlB2pk14C1RxSp6X00fdD","assets/chefs-assets/BCSans-BoldItalic-B1wzMjUl.woff":"sha384-SIeYJ8TWWDa7ZD64O0Ph+/d2BaQd1kx5kKWI13CbjSVx7Uze5mUROaA0kqIv1sO/","assets/chefs-assets/BCSans-Italic-DrCEB72l.woff":"sha384-bflnuBtmq1So+gLrt3QPy9EEfTqrO52JilXaLKwsSNA+q6wq1IzkvCOHhly6kPZJ","assets/chefs-assets/BCSans-Regular-D1GWWdtt.woff":"sha384-NRrmKGdKwvU/wJATNxFSFacIWPO8mCCGzAvlh88hzm8jOWBrc/nfHBj73NHfGCoC","assets/chefs-assets/fontawesome-webfont-B-jkhYfk.woff2":"sha384-wmfasCsFE3p9BgQSCciiJ0R6GvOSsKKZJMXBvTiCuWa3ypa5yXGVjSdzuU/ON6P6","assets/chefs-assets/fontawesome-webfont-CDK5bt4p.woff":"sha384-miAIzLueFC2a1i22Q520oFQwc/N2wtaYe93QyrKYlj5f0T0+DkQEpMs7S+MvkTW/","assets/chefs-assets/fontawesome-webfont-CQDK8MU3.ttf":"sha384-arWNUkFcwgK/p/bP6IcquY+ZOXqnmOVkdFBJpkkKX7ldohEAUno5hxI+lm4tn4Cm","assets/chefs-assets/fontawesome-webfont-D13rzr4g.svg":"sha384-cpmd2Pb8rcQw0Rb0JqVxqpRf1aPgEYmq/SvC4aU562SjUEQ+KClejtxnrYLwTOI1","assets/chefs-assets/fontawesome-webfont-G5YE5S7X.eot":"sha384-aT4Js4F9nY6/YfdaUe74bgxzlDR1S188jXIJZQj981StDN6YfBNOetz0JVYt8RRs","assets/chefs-assets/materialdesignicons-webfont-BqTIB9TP.woff":"sha384-9c1lS//yTZYWDba5zEWBLRm2Zacyrr1Pxp/3gc1UgYjZZlDS9V+ts9PF29NA7TqB","assets/chefs-assets/materialdesignicons-webfont-Cd51xsCA.eot":"sha384-6nHfAciRMC2Pbr0xW37OsWd+tTaBF1wTyixV+M1l1HeWcxNnUcl1iNoZtHXtfJXJ","assets/chefs-assets/materialdesignicons-webfont-CfT4HAkQ.ttf":"sha384-qgnDRGn6Nd+onFtmm/UDDP3DAZc/vw8+q8DGV/OkK8ntih/SSDtE+j1rlf+GEv/v","assets/chefs-assets/materialdesignicons-webfont-DsMmahHu.woff2":"sha384-hab/fTqDGJJxJXnedb0ev1oqBm3dqUWM/VFdtawJhPPaxR5hyIZkrENjky+SHTi1","assets/chefs-assets/spritesheet-DpIxuf5L.svg":"sha384-vGiUBPgTxbQczYLBJbzC4xOzcKkNU1zVxPiHGgLZeBkHcNIvicMV3hGb2vqeZgbG","assets/chefs-index.css":"sha384-XOwMhn2RRuQ20A9HHyTSjU8U+PBqlib6XxBkbZCcyPzyJ7l88TJNsbOY1UUuFWt0","assets/chefs-theme.css":"sha384-vqYQKOrSAjLJSyytcA9px3NI5eP3xbkc1uMd67V1Ve8y9hg2FnoVoRc//KIuWR5Q","assets/font-awesome/css/font-awesome.min.css":"sha384-wvfXpqpZZVQGK6TAh5PVlGOfQNHSoD2xbE+QkPxCAFlNEevoEH3Sl0sibVcOQVnN","assets/font-awesome/fonts/FontAwesome.otf":"sha384-7AxH7c5DMKm53fxbc2HaPopOPZBE7W43HdFmP2Itt4aQS9DDq9rkE0IzE2ldLvmw","assets/font-awesome/fonts/fontawesome-webfont.eot":"sha384-aT4Js4F9nY6/YfdaUe74bgxzlDR1S188jXIJZQj981StDN6YfBNOetz0JVYt8RRs","assets/font-awesome/fonts/fontawesome-webfont.svg":"sha384-cpmd2Pb8rcQw0Rb0JqVxqpRf1aPgEYmq/SvC4aU562SjUEQ+KClejtxnrYLwTOI1","assets/font-awesome/fonts/fontawesome-webfont.ttf":"sha384-arWNUkFcwgK/p/bP6IcquY+ZOXqnmOVkdFBJpkkKX7ldohEAUno5hxI+lm4tn4Cm","assets/font-awesome/fonts/fontawesome-webfont.woff":"sha384-miAIzLueFC2a1i22Q520oFQwc/N2wtaYe93QyrKYlj5f0T0+DkQEpMs7S+MvkTW/","assets/font-awesome/fonts/fontawesome-webfont.woff2":"sha384-wmfasCsFE3p9BgQSCciiJ0R6GvOSsKKZJMXBvTiCuWa3ypa5yXGVjSdzuU/ON6P6","assets/formio.full.min.css":"sha384-O6N1enHf71tFCIQWqakjm395eSXP4Gi+TFRJuexVq8a3qfaNEqP86jMXh/eLqFWy","assets/formio.full.min.js":"sha384-JOWjofNsn1acCuE8yE++ek6E2F0fdWpl/hKvZKobve2FcmEsIHLMcE8KDKWHrSIk","assets/formio.full.min.js.LICENSE.txt":"sha384-bThh7tzH/BqB7nEE3tsUvyP3KPxmjLC4bsTrPyEQgAoL4hPW2vrn3Xi0LqkSds8n","chefs-form-viewer-override-template.css":"sha384-rBP6z3/NKUynFz75+Fv/Nz88Zz+zW8/qVkXjpu5+KiiLXT7b2FVNusttKSJ8hw52","chefs-form-viewer-theme-dark.css":"sha384-yAgIv6yrpi1Ps+4XEILz7hZ2GFwH27fDT8FPT7GJx219oKxPJn+erQKnFNCmsjjl","chefs-form-viewer-theme-material.css":"sha384-YIBIXujy0Rv0HEnBl2vEHaHmjj7gREyQt0FsctIbhKvQJXkI2LWbXsYVJCmE7U5Z","form-viewer/bcgov-formio-components.use.min.js":"sha384-VQXSwSa9VeRvXaKHwxAio2VPVi+Ee5xSsPJfGkLr6PGF0621fcaCPED/qwpS0P5s","form-viewer/bcgov-formio-components.use.min.js.LICENSE.txt":"sha384-PMbNtKsWRByTQWUw98m6q1NOaOp6lYr1InWRgXn4Y8t9BuaVsuMMhe0+DBLr2caY","form-viewer/bcgov-theme.css":"sha384-DT4JnPa1B3kN+8uaXNVsuKqTe/MyXEOF7faBnxPv8Pt5nwXotd64omwC4zHrI9+/","form-viewer/chefs-form-viewer.css":"sha384-nQ8QHbmapCQSkwU0Ly/U65bqCp/XH1SUew+Q7UsqBZaKiumLixRwzI7OKIZMpFNv"},
+    integrity: {"assets/chefs-assets/BCSans-Bold-DLThXedW.woff":"sha384-ih9r0htFmEVdgplhtPw7f3NWCMLZHGLWlmw54IkPAQBGlB2pk14C1RxSp6X00fdD","assets/chefs-assets/BCSans-BoldItalic-B1wzMjUl.woff":"sha384-SIeYJ8TWWDa7ZD64O0Ph+/d2BaQd1kx5kKWI13CbjSVx7Uze5mUROaA0kqIv1sO/","assets/chefs-assets/BCSans-Italic-DrCEB72l.woff":"sha384-bflnuBtmq1So+gLrt3QPy9EEfTqrO52JilXaLKwsSNA+q6wq1IzkvCOHhly6kPZJ","assets/chefs-assets/BCSans-Regular-D1GWWdtt.woff":"sha384-NRrmKGdKwvU/wJATNxFSFacIWPO8mCCGzAvlh88hzm8jOWBrc/nfHBj73NHfGCoC","assets/chefs-assets/fontawesome-webfont-B-jkhYfk.woff2":"sha384-wmfasCsFE3p9BgQSCciiJ0R6GvOSsKKZJMXBvTiCuWa3ypa5yXGVjSdzuU/ON6P6","assets/chefs-assets/fontawesome-webfont-CDK5bt4p.woff":"sha384-miAIzLueFC2a1i22Q520oFQwc/N2wtaYe93QyrKYlj5f0T0+DkQEpMs7S+MvkTW/","assets/chefs-assets/fontawesome-webfont-CQDK8MU3.ttf":"sha384-arWNUkFcwgK/p/bP6IcquY+ZOXqnmOVkdFBJpkkKX7ldohEAUno5hxI+lm4tn4Cm","assets/chefs-assets/fontawesome-webfont-D13rzr4g.svg":"sha384-cpmd2Pb8rcQw0Rb0JqVxqpRf1aPgEYmq/SvC4aU562SjUEQ+KClejtxnrYLwTOI1","assets/chefs-assets/fontawesome-webfont-G5YE5S7X.eot":"sha384-aT4Js4F9nY6/YfdaUe74bgxzlDR1S188jXIJZQj981StDN6YfBNOetz0JVYt8RRs","assets/chefs-assets/materialdesignicons-webfont-BqTIB9TP.woff":"sha384-9c1lS//yTZYWDba5zEWBLRm2Zacyrr1Pxp/3gc1UgYjZZlDS9V+ts9PF29NA7TqB","assets/chefs-assets/materialdesignicons-webfont-Cd51xsCA.eot":"sha384-6nHfAciRMC2Pbr0xW37OsWd+tTaBF1wTyixV+M1l1HeWcxNnUcl1iNoZtHXtfJXJ","assets/chefs-assets/materialdesignicons-webfont-CfT4HAkQ.ttf":"sha384-qgnDRGn6Nd+onFtmm/UDDP3DAZc/vw8+q8DGV/OkK8ntih/SSDtE+j1rlf+GEv/v","assets/chefs-assets/materialdesignicons-webfont-DsMmahHu.woff2":"sha384-hab/fTqDGJJxJXnedb0ev1oqBm3dqUWM/VFdtawJhPPaxR5hyIZkrENjky+SHTi1","assets/chefs-assets/spritesheet-DpIxuf5L.svg":"sha384-vGiUBPgTxbQczYLBJbzC4xOzcKkNU1zVxPiHGgLZeBkHcNIvicMV3hGb2vqeZgbG","assets/chefs-index.css":"sha384-BMinZog3+Q47e4G7Nc+LTqwQZbIUcOffZ3Wbx0p243Fc4i3aTr1Xl+kVKfcJymmf","assets/chefs-theme.css":"sha384-vqYQKOrSAjLJSyytcA9px3NI5eP3xbkc1uMd67V1Ve8y9hg2FnoVoRc//KIuWR5Q","assets/font-awesome/css/font-awesome.min.css":"sha384-wvfXpqpZZVQGK6TAh5PVlGOfQNHSoD2xbE+QkPxCAFlNEevoEH3Sl0sibVcOQVnN","assets/font-awesome/fonts/FontAwesome.otf":"sha384-7AxH7c5DMKm53fxbc2HaPopOPZBE7W43HdFmP2Itt4aQS9DDq9rkE0IzE2ldLvmw","assets/font-awesome/fonts/fontawesome-webfont.eot":"sha384-aT4Js4F9nY6/YfdaUe74bgxzlDR1S188jXIJZQj981StDN6YfBNOetz0JVYt8RRs","assets/font-awesome/fonts/fontawesome-webfont.svg":"sha384-cpmd2Pb8rcQw0Rb0JqVxqpRf1aPgEYmq/SvC4aU562SjUEQ+KClejtxnrYLwTOI1","assets/font-awesome/fonts/fontawesome-webfont.ttf":"sha384-arWNUkFcwgK/p/bP6IcquY+ZOXqnmOVkdFBJpkkKX7ldohEAUno5hxI+lm4tn4Cm","assets/font-awesome/fonts/fontawesome-webfont.woff":"sha384-miAIzLueFC2a1i22Q520oFQwc/N2wtaYe93QyrKYlj5f0T0+DkQEpMs7S+MvkTW/","assets/font-awesome/fonts/fontawesome-webfont.woff2":"sha384-wmfasCsFE3p9BgQSCciiJ0R6GvOSsKKZJMXBvTiCuWa3ypa5yXGVjSdzuU/ON6P6","assets/formio.full.min.css":"sha384-O6N1enHf71tFCIQWqakjm395eSXP4Gi+TFRJuexVq8a3qfaNEqP86jMXh/eLqFWy","assets/formio.full.min.js":"sha384-JOWjofNsn1acCuE8yE++ek6E2F0fdWpl/hKvZKobve2FcmEsIHLMcE8KDKWHrSIk","assets/formio.full.min.js.LICENSE.txt":"sha384-bThh7tzH/BqB7nEE3tsUvyP3KPxmjLC4bsTrPyEQgAoL4hPW2vrn3Xi0LqkSds8n","chefs-form-viewer-override-template.css":"sha384-rBP6z3/NKUynFz75+Fv/Nz88Zz+zW8/qVkXjpu5+KiiLXT7b2FVNusttKSJ8hw52","chefs-form-viewer-theme-dark.css":"sha384-yAgIv6yrpi1Ps+4XEILz7hZ2GFwH27fDT8FPT7GJx219oKxPJn+erQKnFNCmsjjl","chefs-form-viewer-theme-material.css":"sha384-YIBIXujy0Rv0HEnBl2vEHaHmjj7gREyQt0FsctIbhKvQJXkI2LWbXsYVJCmE7U5Z","form-viewer/bcgov-formio-components.use.min.js":"sha384-VQXSwSa9VeRvXaKHwxAio2VPVi+Ee5xSsPJfGkLr6PGF0621fcaCPED/qwpS0P5s","form-viewer/bcgov-formio-components.use.min.js.LICENSE.txt":"sha384-PMbNtKsWRByTQWUw98m6q1NOaOp6lYr1InWRgXn4Y8t9BuaVsuMMhe0+DBLr2caY","form-viewer/bcgov-theme.css":"sha384-DT4JnPa1B3kN+8uaXNVsuKqTe/MyXEOF7faBnxPv8Pt5nwXotd64omwC4zHrI9+/","form-viewer/chefs-form-viewer.css":"sha384-nQ8QHbmapCQSkwU0Ly/U65bqCp/XH1SUew+Q7UsqBZaKiumLixRwzI7OKIZMpFNv"},
   };
 
   // Only available while the script first runs
@@ -772,6 +772,7 @@
       this._turnstileCancel = null;
       this._turnstilePending = null;
       this._activeLoad = null;
+      this._activeSubmission = null;
 
       // User token lifecycle management (mirrors authToken pattern)
       this.userTokenExpiresAt = null; // Unix timestamp from JWT exp claim
@@ -1089,12 +1090,13 @@
     async _reloadAfterSubmit(lock = null, state = {}) {
       // A removed element would keep timers running that nothing clears
       if (!this.isConnected) return false;
-      if (!this._holdsLock(lock) && !this._acquireBusyLock('reload'))
-        return false;
+      const holdsSubmitLock = this._holdsLock(lock);
+      if (!holdsSubmitLock && !this._acquireBusyLock('reload')) return false;
       // Asked first, so a cancelled load leaves the current form, its state and token refresh as they are
       if (!this._proceedWithLoad()) return false;
       Object.assign(this, state);
       this._log.info('reload:afterSubmit');
+      if (holdsSubmitLock) this._activeSubmission = null;
       try {
         await this.destroy();
       } catch (error) {
@@ -1428,11 +1430,16 @@
       if (!this._acquireBusyLock(actionName)) return;
       const lock = Symbol(actionName);
       this._lockOwner = lock;
-      try {
-        await this._programmaticSubmit(isSubmit, lock);
-      } finally {
-        if (this._lockOwner === lock) this._releaseBusyLock();
-      }
+      const run = (async () => {
+        try {
+          await this._programmaticSubmit(isSubmit, lock);
+        } finally {
+          if (this._lockOwner === lock) this._releaseBusyLock();
+          if (this._activeSubmission === run) this._activeSubmission = null;
+        }
+      })();
+      this._activeSubmission = run;
+      return run;
     }
 
     /**
@@ -1627,12 +1634,18 @@
         this._userTokenRefreshTimer = null;
       }
       const activeLoad = this._turnstileCancel ? this._activeLoad : null;
+      const activeSubmission = this._turnstileCancel
+        ? this._activeSubmission
+        : null;
       if (this._turnstileCancel) {
         this._turnstileCancel();
         this._turnstileCancel = null;
       }
       if (activeLoad) {
         await activeLoad.catch(() => {});
+      }
+      if (activeSubmission) {
+        await activeSubmission.catch(() => {});
       }
       if (this.formioInstance?.destroy) this.formioInstance.destroy();
       this.formioInstance = null;
