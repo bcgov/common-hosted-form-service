@@ -554,13 +554,30 @@ export default function getRouter(basePath = '/') {
     authStore.login(idpHint);
   }
 
-  router.beforeEach(async (to, _from, next) => {
+  const isMinimalQuery = (query) =>
+    String(query?.minimal).toLowerCase() === 'true';
+
+  router.beforeEach(async (to, from, next) => {
     NProgress.start();
 
     const authStore = useAuthStore();
 
     handleFirstTransition(to, authStore);
     handleAuthRedirect(to, authStore);
+
+    if (
+      from?.meta?.formSubmitMode &&
+      isMinimalQuery(from.query) &&
+      to.meta?.formSubmitMode &&
+      to.query?.minimal === undefined
+    ) {
+      return next({
+        path: to.path,
+        query: { ...to.query, minimal: 'true' },
+        hash: to.hash,
+        replace: true,
+      });
+    }
 
     const tenantStore = useTenantStore();
     await waitForTenantContext(to, tenantStore);

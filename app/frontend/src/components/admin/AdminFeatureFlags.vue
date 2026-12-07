@@ -22,9 +22,6 @@ const newFormId = ref('');
 const newTenantId = ref('');
 const formSearch = ref('');
 const tenantSearch = ref('');
-const hostnameInput = ref('');
-const hostnameError = ref('');
-const savingHostnames = ref(false);
 
 const UUID_REGEX =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -66,6 +63,8 @@ const allowlistHeaders = computed(() => [
   },
 ]);
 
+const isDenylist = computed(() => featureFlag.value?.mode === 'denylist');
+
 const formItems = computed(() =>
   (featureFlag.value?.forms ?? []).map((id) => ({ id }))
 );
@@ -86,32 +85,7 @@ async function openManage(item) {
   tenantSearch.value = '';
   dialogTab.value = 'forms';
   await adminStore.getFeatureFlag(item.code);
-  hostnameInput.value = (featureFlag.value?.effectiveHostnames ?? []).join(
-    '\n'
-  );
-  hostnameError.value = '';
   manageDialog.value = true;
-}
-
-async function saveHostnames(reset = false) {
-  hostnameError.value = '';
-  savingHostnames.value = true;
-  try {
-    const hostnames = reset
-      ? null
-      : hostnameInput.value
-          .split(/[\n,]/)
-          .map((host) => host.trim())
-          .filter(Boolean);
-    const result = await adminStore.setTurnstileHostnames(hostnames);
-    hostnameInput.value = result.effectiveHostnames.join('\n');
-  } catch (error) {
-    hostnameError.value =
-      error.response?.data?.detail ||
-      t('trans.adminFeatureFlags.hostnamesError');
-  } finally {
-    savingHostnames.value = false;
-  }
 }
 
 async function addForm() {
@@ -243,7 +217,11 @@ async function removeTenant(tenantId) {
           >
             <template #label>
               <span :lang="lang">{{
-                $t('trans.adminFeatureFlags.universalLabel')
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.universalDenylistLabel'
+                    : 'trans.adminFeatureFlags.universalLabel'
+                )
               }}</span>
             </template>
           </v-switch>
@@ -258,21 +236,28 @@ async function removeTenant(tenantId) {
               data-test="featureFlags-tab-forms"
               :lang="lang"
             >
-              {{ $t('trans.adminFeatureFlags.formsAllowlist') }} ({{
-                formItems.length
-              }})
+              {{
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.formsDenylist'
+                    : 'trans.adminFeatureFlags.formsAllowlist'
+                )
+              }}
+              ({{ formItems.length }})
             </v-tab>
             <v-tab
               value="tenants"
               data-test="featureFlags-tab-tenants"
               :lang="lang"
             >
-              {{ $t('trans.adminFeatureFlags.tenantsAllowlist') }} ({{
-                tenantItems.length
-              }})
-            </v-tab>
-            <v-tab v-if="featureFlag.code === 'turnstile'" value="hostnames">
-              {{ $t('trans.adminFeatureFlags.hostnames') }}
+              {{
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.tenantsDenylist'
+                    : 'trans.adminFeatureFlags.tenantsAllowlist'
+                )
+              }}
+              ({{ tenantItems.length }})
             </v-tab>
           </v-tabs>
 
@@ -328,7 +313,13 @@ async function removeTenant(tenantId) {
                 :items="formItems"
                 item-key="id"
                 :search="formSearch"
-                :no-data-text="$t('trans.adminFeatureFlags.noForms')"
+                :no-data-text="
+                  $t(
+                    isDenylist
+                      ? 'trans.adminFeatureFlags.noExemptForms'
+                      : 'trans.adminFeatureFlags.noForms'
+                  )
+                "
                 :lang="lang"
               >
                 <template #item.id="{ item }">
@@ -401,7 +392,13 @@ async function removeTenant(tenantId) {
                 :items="tenantItems"
                 item-key="id"
                 :search="tenantSearch"
-                :no-data-text="$t('trans.adminFeatureFlags.noTenants')"
+                :no-data-text="
+                  $t(
+                    isDenylist
+                      ? 'trans.adminFeatureFlags.noExemptTenants'
+                      : 'trans.adminFeatureFlags.noTenants'
+                  )
+                "
                 :lang="lang"
               >
                 <template #item.id="{ item }">
@@ -421,39 +418,6 @@ async function removeTenant(tenantId) {
                   </v-btn>
                 </template>
               </v-data-table>
-            </v-window-item>
-            <v-window-item
-              v-if="featureFlag.code === 'turnstile'"
-              value="hostnames"
-            >
-              <p class="mb-3">
-                {{ $t('trans.adminFeatureFlags.hostnamesHint') }}
-              </p>
-              <v-textarea
-                v-model="hostnameInput"
-                :label="$t('trans.adminFeatureFlags.hostnames')"
-                :error-messages="hostnameError"
-                :disabled="savingHostnames"
-                variant="outlined"
-              />
-              <v-btn
-                color="primary"
-                :loading="savingHostnames"
-                :disabled="!hostnameInput.trim()"
-                @click="saveHostnames()"
-              >
-                {{ $t('trans.adminFeatureFlags.saveHostnames') }}
-              </v-btn>
-              <v-btn
-                class="ml-2"
-                variant="text"
-                :disabled="
-                  savingHostnames || featureFlag.turnstileHostnames == null
-                "
-                @click="saveHostnames(true)"
-              >
-                {{ $t('trans.adminFeatureFlags.resetHostnames') }}
-              </v-btn>
             </v-window-item>
           </v-window>
         </div>

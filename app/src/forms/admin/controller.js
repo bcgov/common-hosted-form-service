@@ -203,10 +203,6 @@ module.exports = {
 
   updateFeatureFlag: async (req, res, next) => {
     try {
-      if (req.params.code === 'turnstile' && Object.hasOwn(req.body, 'hostnames')) {
-        const response = await featureService.setTurnstileHostnames(req.body.hostnames, req.currentUser);
-        return res.status(200).json(response);
-      }
       if (typeof req.body.allowAll !== 'boolean') {
         return next(new Problem(422, { detail: 'Must supply a boolean "allowAll".' }));
       }

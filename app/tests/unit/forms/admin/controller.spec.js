@@ -206,22 +206,6 @@ describe('feature flag controller', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it.each([{ hostnames: ['chefs.example', 'embed.example'] }, { hostnames: null }])('updates Turnstile hostnames with %j', async (body) => {
-    const { res, next } = getMockRes();
-    const detail = { code: 'turnstile', effectiveHostnames: body.hostnames ?? ['chefs.example'] };
-    const setHostnames = jest.spyOn(featureService, 'setTurnstileHostnames').mockResolvedValue(detail);
-    try {
-      await controller.updateFeatureFlag({ params: { code: 'turnstile' }, body, currentUser }, res, next);
-
-      expect(setHostnames).toHaveBeenCalledWith(body.hostnames, currentUser);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(detail);
-      expect(next).not.toHaveBeenCalled();
-    } finally {
-      setHostnames.mockRestore();
-    }
-  });
-
   it('addFeatureFlagForm returns 422 on an invalid formId', async () => {
     const { res, next } = getMockRes();
     featureService.addForm = jest.fn();

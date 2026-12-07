@@ -9,6 +9,7 @@ Cypress.Commands.add('waitForLoad', () => {
 });
 
 describe('Form Designer', () => {
+  let formId;
 
   beforeEach(()=>{
     
@@ -48,10 +49,8 @@ describe('Form Designer', () => {
     //Upload Json file
     cy.get('.mdi-dots-vertical').click();
     cy.get(':nth-child(5) > .v-list-item__content > .d-flex > .v-btn > .v-btn__content').click();
-    let fileUploadInputField = cy.get('input[type=file]');
-    cy.get('input[type=file]').should('not.to.be.null');
-    fileUploadInputField.attachFile('test_schema.json');
-    cy.wait(2000);
+    cy.get('input[type="file"]').selectFile('fixtures/test_schema.json', { force: true });
+    cy.contains('div.formio-builder-form label', 'Select List').should('be.visible');
     cy.get('input[name="data[simplebcaddress]"]').should('not.exist'); 
     cy.get('.mdi-dots-vertical').click();
     cy.get(':nth-child(6) > .v-list-item__content > .d-flex > .v-btn').click();
@@ -65,7 +64,12 @@ describe('Form Designer', () => {
         cy.wait(2000);
         const path = require("path");
         const downloadsFolder=Cypress.config("downloadsFolder");
-        cy.readFile(path.join(downloadsFolder,remname)).should('exist');
+        cy.readFile(path.join(downloadsFolder,remname))
+          .its('components')
+          .should((components) => {
+            const select = components.find(({ key }) => key === 'simpleselect');
+            expect(select, 'exported select component').to.include({ label: 'Select List' });
+          });
 
     });
     cy.wait(1000);
@@ -88,40 +92,42 @@ describe('Form Designer', () => {
     cy.get('.mdi-arrow-up').should('not.exist');
     cy.get('.mdi-arrow-down').should('be.visible');  
     // Form saving
-    let savedButton = cy.get('[data-cy=saveButton]');
-    expect(savedButton).to.not.be.null;
-    savedButton.trigger('click');
-    cy.wait(2000);
-     cy.get('.mdi-dots-vertical').click();
-    //Preview button enabled
-    cy.get('[data-cy="previewRouterLink"] > .v-btn').should('not.have.attr', 'disabled');
-    cy.get('.v-overlay__content').contains('Click to Preview Form').should('exist');
-    // Filter the newly created form
-    cy.location('search').then(search => {
-    let arr = search.split('=');
-    let arrayValues = arr[1].split('&');
-    cy.log(arrayValues[0]);
-    let dval=arr[2].split('&');
-    cy.log(dval);
-         //Form preview
-    cy.visit(`/${depEnv}/form/preview?f=${arrayValues[0]}&d=${dval[0]}`);
-    cy.waitForLoad();
-    //Verify new design is updated in the form
-    cy.get('label').contains('Select List').should('be.visible');
-    cy.visit(`/${depEnv}/form/manage?f=${arrayValues[0]}`);
+    cy.intercept('GET', '**/forms/*/drafts/*').as('reloadSavedDraft');
+    cy.get('[data-cy="saveButton"]:visible button, button[data-cy="saveButton"]:visible').click();
+    cy.location('search').should((search) => {
+      const params = new URLSearchParams(search);
+      expect(params.get('f'), 'saved form ID').to.be.ok;
+      expect(params.get('d'), 'saved draft ID').to.be.ok;
+    }).then((search) => {
+      formId = new URLSearchParams(search).get('f');
     });
+    cy.wait('@reloadSavedDraft').its('response.statusCode').should('eq', 200);
+    cy.contains('div.formio-builder-form label', 'Select List').should('be.visible');
+    cy.get('[data-cy="menuButton"]').click();
+    //Preview button enabled
+    cy.get('[data-cy="previewRouterLink"] > .v-btn').should('be.enabled').trigger('mouseover');
+    cy.get('.v-overlay__content').contains('Click to Preview Form').should('exist');
+    cy.window().then((win) => {
+      cy.stub(win, 'open').as('openPreview');
+    });
+    cy.get('[data-cy="previewRouterLink"] > .v-btn').click();
+    cy.get('@openPreview').should('have.been.calledOnce').then((openPreview) => {
+      cy.visit(openPreview.firstCall.args[0]);
+    });
+    cy.waitForLoad();
+    cy.contains('.formio-form label', 'Select List').should('be.visible');
   });
   it('Checks BCSC login settings on form Settings', () => {
     cy.viewport(1000, 1100);
+    expect(formId, 'saved form ID').to.be.ok;
+    cy.visit(`/${depEnv}/form/manage?f=${formId}`);
     cy.waitForLoad();
     //Publish the form
-    cy.get('.v-label > span').click();
-    cy.get('span').contains('Publish Version 1');
-    cy.contains('Continue').should('be.visible');
-    cy.contains('Continue').trigger('click');
+    cy.get('[data-cy="formPublishedSwitch"]').contains('Unpublished').click();
+    cy.contains('Publish Version 1').should('be.visible');
+    cy.get('[data-test="continue-btn-continue"]').click();
     cy.waitForLoad();
-    cy.get(':nth-child(1) > .v-expansion-panel > .v-expansion-panel-title > .v-expansion-panel-title__overlay').click();
-    cy.get('[lang="en"] > .v-btn > .v-btn__content > .mdi-pencil').click();
+    cy.get('[data-test="canAllowEditFormSettings"]').click();
     cy.get('[data-test="userType"] > .v-input__control > .v-field > .v-field__field > .v-field__input').click();
     cy.contains('Log-in Required').click();
     cy.contains('BC Services Card').click();

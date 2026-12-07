@@ -52,6 +52,7 @@ These files are the source for future releases. The frontend build does not ship
 | `v1`    | Frozen legacy files at `/app/embed/` and `/app/webcomponents/v1/`. Unchanged, except that `chefs-index.css` now points its font and image URLs at `chefs-assets/`. |
 | `1.0.0` | v1 behaviour (API key or gateway token) with the fixes below. Loads its own files from the release folder, each checked by SRI.                                    |
 | `1.1.0` | 1.0.0 plus embedding a Public form without an API key or token, on websites the form allows.                                                                       |
+| `1.2.0` | 1.1.0 plus Turnstile verification for keyless Public forms via a CHEFS-hosted verification gate iframe and `X-Chefs-Turnstile-Proof`.                              |
 
 #### Embedding a release
 
@@ -91,6 +92,11 @@ Changes in 1.1.0 from 1.0.0:
 - A `submit()` or `draft()` that a `formio:ready` handler starts during the reload after a submit keeps the busy lock until it finishes. In 1.0.0 the first call released it early.
 - When the reload or clear after a submit does not happen, because the element was removed, another call holds the lock or a `formio:beforeLoad` listener cancelled the load, the current form stays as it is, the submitted data is not applied and `formio:autoReloadComplete` does not fire. `formio:beforeLoad` fires before the current form is removed.
 
+Changes in 1.2.0 from 1.1.0:
+
+- When Turnstile is active for an anonymous Public form, the component completes verification through a CHEFS-hosted gate iframe (`/webcomponents/v1/public/{formId}/turnstile-gate`) restricted by `frame-ancestors` to the form's allowed origins, and sends the resulting proof in `X-Chefs-Turnstile-Proof` on schema, submit, and file requests.
+- `TURNSTILE_REQUIRED` errors no longer append the Public-login / allowed-origins setup hint.
+
 ### Authentication
 
 #### Obtaining a gateway token (server-side only)
@@ -117,8 +123,8 @@ A form that uses the Public login option can be embedded without an API key or g
 
 ```html
 <script
-  src="https://<chefs-host>/app/embed/1.1.0/chefs-form-viewer-embed.min.js?form-id=<formId>"
-  integrity="sha384-Ei1Ey8aW1/sijXvaCn2IB2gbdsd5vF9Tm2eXGaUsmgYSalYmjNXSVAgrkptGFN6m"
+  src="https://<chefs-host>/app/embed/1.2.0/chefs-form-viewer-embed.min.js?form-id=<formId>"
+  integrity="sha384-ZG/avaU3SKkSm9PNzfrDjxFnhB2s6lDyjYw3qbcEkL5NJHMPCbxKQGZJhEDRMs/y"
   crossorigin="anonymous"
 ></script>
 ```

@@ -1,5 +1,4 @@
 const routes = require('express').Router();
-const Problem = require('api-problem');
 
 const validateParameter = require('../../../forms/common/middleware/validateParameter');
 const { AuthCombinations } = require('../../../runtime-auth/security');
@@ -12,6 +11,7 @@ const fileUpload = require('../../../forms/file/middleware/upload').fileUpload;
 const { limitAnonymousUploads } = require('../../../forms/file/middleware/uploadRateLimit');
 const virusScan = require('../../../forms/file/middleware/virusScan');
 const turnstileService = require('../../../forms/form/turnstile/service');
+const { turnstileStatusLimiter, turnstileVerificationLimiter } = require('../../../forms/form/turnstile/rateLimiter');
 
 const P = require('../../../forms/common/constants').Permissions;
 
@@ -20,7 +20,7 @@ routes.param('fileId', validateParameter.validateFileId);
 
 // Anonymous endpoints for Public forms embedded without an API key.
 // Credentials are stripped where these routes are mounted.
-// Order: runtime-auth (Public forms only) -> requireAllowedOrigin -> handler
+// Order: runtime-auth (Public forms only) -> requireAllowedOrigin -> requireTurnstileProof -> handler
 // runtime-auth loads the published form from :formId, and the handlers use it.
 
 const publicForm = (requiredPermissions) =>
@@ -31,19 +31,25 @@ const publicForm = (requiredPermissions) =>
     resource: ({ params }) => ({ kind: 'publishedForm', params: { formId: params.formId } }),
   });
 
-const requireHostedForm = async (req, res, next) => {
+const requireTurnstileProof = async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  if (await turnstileService.requiresVerification(req.securityContext.resource.form)) {
-    throw new Problem(403, { detail: 'Open the hosted CHEFS form to complete bot verification.', code: 'TURNSTILE_REQUIRED' });
-  }
+  req.turnstileProof = await turnstileService.requirePublicEmbedProof(req, req.securityContext.resource.form, req.allowedOrigin);
   next();
 };
 
-routes.get('/:formId/schema', publicForm([P.FORM_READ]), requireAllowedOrigin, requireHostedForm, async (req, res, next) => {
+routes.get('/:formId/turnstile-gate', turnstileStatusLimiter, publicForm([P.FORM_READ]), async (req, res, next) => {
+  await controller.renderTurnstileGate(req, res, next);
+});
+
+routes.post('/:formId/turnstile', turnstileVerificationLimiter, publicForm([P.FORM_READ]), async (req, res, next) => {
+  await controller.verifyTurnstile(req, res, next);
+});
+
+routes.get('/:formId/schema', publicForm([P.FORM_READ]), requireAllowedOrigin, requireTurnstileProof, async (req, res, next) => {
   await controller.readFormSchema(req, res, next);
 });
 
-routes.post('/:formId/submit', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, requireHostedForm, async (req, res, next) => {
+routes.post('/:formId/submit', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, requireTurnstileProof, async (req, res, next) => {
   await controller.createSubmission(req, res, next);
 });
 
@@ -55,7 +61,7 @@ routes.post(
   limitAnonymousUploads,
   publicForm([P.FORM_READ, P.SUBMISSION_CREATE]),
   requireAllowedOrigin,
-  requireHostedForm,
+  requireTurnstileProof,
   requireFileUploadField,
   fileUpload.upload,
   virusScan.scanFile,
@@ -68,7 +74,7 @@ routes.post(
 // downloadable here: a file on no submission is readable only by the signed-in user who
 // uploaded it (forms/file/middleware/filePermissions.js decideFileRead).
 // The delete itself matches the upload, so a submit that links it first keeps it
-routes.delete('/:formId/files/:fileId', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, async (req, res, next) => {
+routes.delete('/:formId/files/:fileId', publicForm([P.FORM_READ, P.SUBMISSION_CREATE]), requireAllowedOrigin, requireTurnstileProof, async (req, res, next) => {
   await controller.deleteFile(req, res, next);
 });
 

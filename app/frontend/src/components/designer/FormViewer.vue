@@ -1043,10 +1043,12 @@ async function loadOfflineEntryForEdit(entryId) {
       // Save would overwrite the queued entry with no submission data.
       offlineQueue.endEdit(entry.id);
       editingEntry.value = null;
-      notificationStore.addNotification({
-        text: t('trans.offlineSubmission.editEntryUnavailable'),
-        consoleError: error,
-      });
+      if (error !== verificationCancelled) {
+        notificationStore.addNotification({
+          text: t('trans.offlineSubmission.editEntryUnavailable'),
+          consoleError: error,
+        });
+      }
       await router.replace({
         name: 'FormSubmit',
         query: { f: properties.formId },

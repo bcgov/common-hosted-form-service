@@ -56,4 +56,36 @@ describe('AdminFeatureFlags.vue', () => {
     await manageBtn.trigger('click');
     expect(adminStore.getFeatureFlag).toHaveBeenCalledWith('offlineForms');
   });
+
+  it('uses exempt labels when managing a denylist feature flag', async () => {
+    adminStore.featureFlags = [
+      { code: 'turnstile', name: 'Turnstile', enabled: true, allowAll: true, mode: 'denylist' },
+    ];
+    adminStore.featureFlag = {
+      code: 'turnstile',
+      name: 'Turnstile',
+      enabled: true,
+      allowAll: true,
+      mode: 'denylist',
+      forms: [],
+      tenants: [],
+    };
+    const wrapper = mount(AdminFeatureFlags, {
+      global: {
+        plugins: [pinia],
+        stubs: {
+          BaseDialog: {
+            template: '<div><slot name="title" /><slot name="text" /></div>',
+          },
+        },
+      },
+    });
+    await nextTick();
+    expect(wrapper.find('[data-test="featureFlags-tab-forms"]').text()).toContain(
+      'trans.adminFeatureFlags.formsDenylist'
+    );
+    expect(wrapper.find('[data-test="featureFlags-tab-tenants"]').text()).toContain(
+      'trans.adminFeatureFlags.tenantsDenylist'
+    );
+  });
 });

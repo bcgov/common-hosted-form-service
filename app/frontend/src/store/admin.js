@@ -425,11 +425,6 @@ export const useAdminStore = defineStore('admin', {
         });
       }
     },
-    async setTurnstileHostnames(hostnames) {
-      const { data } = await adminService.updateTurnstileHostnames(hostnames);
-      if (this.featureFlag?.code === 'turnstile') this.featureFlag = data;
-      return data;
-    },
     async addFeatureFlagForm(code, formId) {
       try {
         await adminService.addFeatureFlagForm(code, formId);

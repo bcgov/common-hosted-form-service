@@ -1,4 +1,3 @@
-const { isIP } = require('node:net');
 const compression = require('compression');
 const config = require('config');
 const express = require('express');
@@ -23,7 +22,6 @@ const { eventStreamService } = require('./src/components/eventStreamService');
 const clamAvScanner = require('./src/components/clamAvScanner');
 const uploadCleanup = require('./src/forms/file/uploadCleanup');
 const turnstileAllowance = require('./src/forms/form/turnstile/allowanceService');
-const featureService = require('./src/forms/feature/service');
 
 const statusService = require('./src/components/statusService');
 statusService.registerConnection('dataConnection', 'Database', dataConnection, 'checkAll', 'checkConnection');
@@ -141,24 +139,6 @@ app.use('/favicon.ico', (_req, res) => {
 });
 // Web component releases and the frozen v1 embed scripts, ahead of the frontend build
 app.use(`${staticFilesPath}/embed`, createEmbedRouter({ immutable: !isPullRequestBasePath(staticFilesPath) }));
-app.use(staticFilesPath, async (req, res, next) => {
-  if (featureService.isEnabled('turnstile')) {
-    // The same SPA document serves every client-side route, including form submission.
-    let documentPath;
-    try {
-      documentPath = path.posix.normalize(decodeURIComponent(req.path));
-    } catch {
-      return next(); // Let express.static handle malformed URL encoding.
-    }
-    if (documentPath === '/' || documentPath === '/index.html') {
-      const hostnames = await featureService.getTurnstileHostnames();
-      const ancestors = ["'self'", ...hostnames.flatMap((hostname) => (isIP(hostname) ? [`https://${hostname}`] : [`https://${hostname}`, `https://*.${hostname}`]))];
-      res.append('Content-Security-Policy', `frame-ancestors ${ancestors.join(' ')}`);
-      res.set('Cache-Control', 'no-store');
-    }
-  }
-  next();
-});
 app.use(staticFilesPath, express.static(path.join(__dirname, 'frontend/dist')));
 
 // After the static files too, so their errors (an unsatisfiable Range, a failed precondition)
