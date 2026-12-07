@@ -382,6 +382,7 @@ parameters:
     value: "true"
   - name: TURNSTILE_ADDITIONAL_HOSTNAMES
     description: Comma-separated browser hostnames in addition to ROUTE_HOST
+    value: gov.bc.ca
   - name: ROUTE_PATH
     description: Configure the route path (ex. /pr-5 or /app), also used for VITE_FRONTEND_BASEPATH
     displayName: Route path
