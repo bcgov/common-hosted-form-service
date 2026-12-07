@@ -256,7 +256,7 @@ const service = {
     // same ministry, same base url...
     if (data.code === ExternalAPIStatuses.APPROVED) {
       const adminExternalAPI = await AdminExternalAPI.query(trx).findById(id);
-      const regex = /^[A-Z]{2,4}$/; // Ministry constants are in the Frontend, they are 2,3,or 4 Capital chars
+      const regex = /^[A-Z]{2,5}$/; // Ministry constants are in the Frontend, they are 2 to 5 Capital chars
       if (regex.test(adminExternalAPI.ministry)) {
         // this will protect from sql injection.
         // this should be removed when form API and db are updated to restrict form Ministry values.

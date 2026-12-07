@@ -51,6 +51,7 @@ vi.mock('vue-i18n', () => {
     },
     useI18n: () => ({
       t: (key, _options = {}) => key,
+      te: (_key) => true,
       locale: ref('en'),
     }),
   };
