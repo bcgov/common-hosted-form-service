@@ -362,6 +362,7 @@ describe('updateService', () => {
       const statusSpy = jest.spyOn(updateService, '_getStatuses').mockResolvedValue([]);
       const patchSpy = jest.spyOn(updateService, '_patchSubmission');
       const isEnabled = jest.spyOn(featureService, 'isEnabled').mockImplementation((code) => code === 'turnstile');
+      const isAllowed = jest.spyOn(featureService, 'isAllowed').mockResolvedValue(true);
       try {
         await expect(updateService.update(submissionService, 1, { draft: false }, { id: 'user' }, null, trx)).rejects.toMatchObject({
           status: 403,
@@ -372,6 +373,7 @@ describe('updateService', () => {
         statusSpy.mockRestore();
         patchSpy.mockRestore();
         isEnabled.mockRestore();
+        isAllowed.mockRestore();
       }
     });
 

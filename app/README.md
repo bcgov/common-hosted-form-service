@@ -71,12 +71,27 @@ CHEFS must be able to reach `https://challenges.cloudflare.com` for server-side
 verification, and browsers must be able to load the widget from that origin.
 
 Set `FEATURES_TURNSTILE_ENABLED=true` after provisioning the credentials. The
-flag defaults to false. The OpenShift deployment checks that both Secret keys
-are present and non-empty before applying changes when the flag is enabled.
-When enabled, hosted forms that allow Public or Basic
-BCeID require verification before the form opens. With missing credentials,
-those forms stay closed. The verification
-cookie lasts 15 minutes and is scoped to the form and current CHEFS identity.
+flag defaults to false. OpenShift requires both Secret entries when the flag
+is enabled. CHEFS requires non-empty values to verify a challenge.
+When enabled, forms that allow Public or Basic BCeID require verification
+unless exempted under Admin Feature Flags (by form or tenant). With missing
+credentials, protected forms stay closed.
+
+CHEFS compares Cloudflare's reported widget hostname against
+`TURNSTILE_HOSTNAMES`. Each DNS hostname covers itself and its subdomains.
+Keep the CHEFS hostname configured in the Cloudflare widget as well.
+
+The verification cookie lasts 15 minutes and is scoped to the form and current
+CHEFS identity. Secure cookies use `SameSite=None` and `Partitioned` so HTTPS
+iframe sessions can complete verification. Append `minimal=true` to a hosted
+form URL (for example `/app/form/submit?f=<formId>&minimal=true`) to hide the
+CHEFS header, navigation bar, enterprise banner, and footer across submit-mode
+screens while keeping the form and Turnstile verification dialog visible.
+Keyless Public web component embeds
+(release 1.2.0+) complete verification through a CHEFS-hosted Turnstile gate
+iframe restricted by `Content-Security-Policy: frame-ancestors` to the form's
+configured allowed origins, and send the signed proof in
+`X-Chefs-Turnstile-Proof`.
 If proof expires while a user fills out the form, CHEFS asks them to verify
 again before sending the submission.
 
