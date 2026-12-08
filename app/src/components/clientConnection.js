@@ -8,6 +8,8 @@ const log = require('./log')(module.filename);
 
 // Expire the cached token early so a request never goes out on a token about to lapse.
 const EXPIRY_MARGIN_MS = 30e3;
+// Fail a hung token request instead of leaving the API call waiting forever
+const TOKEN_TIMEOUT_MS = 30e3;
 
 const getMaxAge = (res) => {
   return Math.max(res.expires_in * 1e3 - EXPIRY_MARGIN_MS, 0);
@@ -28,7 +30,7 @@ class ClientConnection {
     this.tokenUrl = tokenUrl;
 
     // Fetches the token via client credentials and caches it until shortly before expiry
-    const getToken = tokenProvider.tokenCache(oauth.clientCredentials(axios.create(), tokenUrl, clientId, clientSecret), { getMaxAge });
+    const getToken = tokenProvider.tokenCache(oauth.clientCredentials(axios.create({ timeout: TOKEN_TIMEOUT_MS }), tokenUrl, clientId, clientSecret), { getMaxAge });
 
     this.axios = axios.create();
     this.axios.interceptors.request.use(tokenProvider({ getToken, headerFormatter }));

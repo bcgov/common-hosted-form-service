@@ -25,7 +25,7 @@ const properties = defineProps({
 const emailRules = ref([
   (v) => !!v || 'E-mail is required',
   (v) =>
-    new RegExp(Regex.EMAIL).test(v.trim()) ||
+    new RegExp(Regex.EMAIL).test((v || '').trim()) ||
     t('trans.formSettings.validEmailRequired'),
 ]);
 const forms = ref(null);
@@ -88,7 +88,8 @@ async function requestReceipt() {
 }
 
 function resetDialog() {
-  to.value = properties.email;
+  // v-model.trim only trims typed input, so trim the prefilled address too
+  to.value = properties.email.trim();
 }
 
 defineExpose({ displayDialog, forms, showDialog });
