@@ -7,7 +7,7 @@ import BaseDialog from '~/components/base/BaseDialog.vue';
 import { formService, rbacService } from '~/services';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
-import { NotificationTypes } from '~/utils/constants';
+import { NotificationTypes, Regex } from '~/utils/constants';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 
@@ -22,7 +22,12 @@ const properties = defineProps({
   },
 });
 
-const emailRules = ref([(v) => !!v || 'E-mail is required']);
+const emailRules = ref([
+  (v) => !!v || 'E-mail is required',
+  (v) =>
+    new RegExp(Regex.EMAIL).test((v || '').trim()) ||
+    t('trans.formSettings.validEmailRequired'),
+]);
 const forms = ref(null);
 const priority = ref('normal');
 const showDialog = ref(false);
@@ -83,7 +88,8 @@ async function requestReceipt() {
 }
 
 function resetDialog() {
-  to.value = properties.email;
+  // v-model.trim only trims typed input, so trim the prefilled address too
+  to.value = properties.email.trim();
 }
 
 defineExpose({ displayDialog, forms, showDialog });
@@ -113,7 +119,7 @@ defineExpose({ displayDialog, forms, showDialog });
       <template #text>
         <v-form ref="forms" @submit="requestReceipt()" @submit.prevent>
           <v-text-field
-            v-model="to"
+            v-model.trim="to"
             density="compact"
             solid
             variant="outlined"

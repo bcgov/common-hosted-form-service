@@ -87,6 +87,51 @@ describe('RequestReceipt.vue', () => {
     expect(wrapper.vm.showDialog).toBeTruthy();
   });
 
+  it('emailRules should accept a valid address and reject invalid or missing ones', async () => {
+    const wrapper = mount(RequestReceipt, {
+      props: {
+        submissionId: submissionId,
+        email: email,
+        formId: formId,
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    await flushPromises();
+
+    const formatRule = wrapper.vm.emailRules[1];
+    expect(formatRule(' email@email.com ')).toBe(true);
+    expect(formatRule('not-an-email')).toBe(
+      'trans.formSettings.validEmailRequired'
+    );
+    expect(formatRule('email@email')).toBe(
+      'trans.formSettings.validEmailRequired'
+    );
+    expect(formatRule(null)).toBe('trans.formSettings.validEmailRequired');
+    expect(formatRule(undefined)).toBe('trans.formSettings.validEmailRequired');
+  });
+
+  it('resetDialog should trim the prefilled email', async () => {
+    const wrapper = mount(RequestReceipt, {
+      props: {
+        submissionId: submissionId,
+        email: `  ${email}  `,
+        formId: formId,
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    await flushPromises();
+
+    expect(wrapper.vm.to).toBe(email);
+  });
+
   it('requestReceipt should validate the form, then call requestReceiptEmail and then addNotification then hide the dialog', async () => {
     const requestReceiptEmailSpy = vi.spyOn(formService, 'requestReceiptEmail');
     requestReceiptEmailSpy.mockImplementation(() => {});
