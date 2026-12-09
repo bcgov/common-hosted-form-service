@@ -1,5 +1,7 @@
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, expect, it, vi } from 'vitest';
 import getRouter from '~/router';
+import { useAuthStore } from '~/store/auth';
 
 vi.mock('~/services', () => ({
   formService: {
@@ -114,6 +116,31 @@ describe('router', () => {
       expect(routes.filter(({ name }) => ROUTES.includes(name)).length).toBe(
         ROUTES.length
       );
+    });
+  });
+
+  describe('minimal mode query preservation', () => {
+    it('preserves minimal=true across formSubmitMode navigations', async () => {
+      const pinia = createPinia();
+      setActivePinia(pinia);
+      useAuthStore().ready = true;
+      useAuthStore().authenticated = false;
+      const router = getRouter();
+
+      await router.push({
+        name: 'Alert',
+        query: { text: 'first', minimal: 'true' },
+      });
+      expect(router.currentRoute.value.query.minimal).toBe('true');
+
+      await router.push({ name: 'Error', query: { text: 'next' } });
+      expect(router.currentRoute.value.name).toBe('Error');
+      expect(router.currentRoute.value.query.minimal).toBe('true');
+
+      // Leaving formSubmitMode does not carry minimal=true
+      await router.push({ name: 'About' });
+      expect(router.currentRoute.value.name).toBe('About');
+      expect(router.currentRoute.value.query.minimal).toBeUndefined();
     });
   });
 });

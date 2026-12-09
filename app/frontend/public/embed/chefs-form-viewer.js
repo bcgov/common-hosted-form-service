@@ -768,6 +768,11 @@
 
       // if using authToken, then we can set an auto-refresh
       this._jwtRefreshTimer = null;
+      this._turnstileProof = null;
+      this._turnstileCancel = null;
+      this._turnstilePending = null;
+      this._activeLoad = null;
+      this._activeSubmission = null;
 
       // User token lifecycle management (mirrors authToken pattern)
       this.userTokenExpiresAt = null; // Unix timestamp from JWT exp claim
@@ -1032,17 +1037,25 @@
      * @private
      */
     async _loadAfterBeforeLoad() {
-      try {
-        await this._loadSchema();
-        await this._initFormio();
-        this._releaseBusyLock(); // Unlock before emitting ready
-        this._emit('formio:ready', { form: this.form });
-        this._log.info('load:done');
-        return true;
-      } catch (e) {
-        this._releaseBusyLock();
-        throw e;
-      }
+      const lock = this._lockOwner || Symbol('load');
+      this._lockOwner = lock;
+      const run = (async () => {
+        try {
+          await this._loadSchema();
+          await this._initFormio();
+          if (this._lockOwner === lock) this._releaseBusyLock(); // Unlock before emitting ready
+          this._emit('formio:ready', { form: this.form });
+          this._log.info('load:done');
+          return true;
+        } catch (e) {
+          if (this._lockOwner === lock) this._releaseBusyLock();
+          throw e;
+        } finally {
+          if (this._activeLoad === run) this._activeLoad = null;
+        }
+      })();
+      this._activeLoad = run;
+      return run;
     }
 
     /**
@@ -1077,12 +1090,13 @@
     async _reloadAfterSubmit(lock = null, state = {}) {
       // A removed element would keep timers running that nothing clears
       if (!this.isConnected) return false;
-      if (!this._holdsLock(lock) && !this._acquireBusyLock('reload'))
-        return false;
+      const holdsSubmitLock = this._holdsLock(lock);
+      if (!holdsSubmitLock && !this._acquireBusyLock('reload')) return false;
       // Asked first, so a cancelled load leaves the current form, its state and token refresh as they are
       if (!this._proceedWithLoad()) return false;
       Object.assign(this, state);
       this._log.info('reload:afterSubmit');
+      if (holdsSubmitLock) this._activeSubmission = null;
       try {
         await this.destroy();
       } catch (error) {
@@ -1416,11 +1430,16 @@
       if (!this._acquireBusyLock(actionName)) return;
       const lock = Symbol(actionName);
       this._lockOwner = lock;
-      try {
-        await this._programmaticSubmit(isSubmit, lock);
-      } finally {
-        if (this._lockOwner === lock) this._releaseBusyLock();
-      }
+      const run = (async () => {
+        try {
+          await this._programmaticSubmit(isSubmit, lock);
+        } finally {
+          if (this._lockOwner === lock) this._releaseBusyLock();
+          if (this._activeSubmission === run) this._activeSubmission = null;
+        }
+      })();
+      this._activeSubmission = run;
+      return run;
     }
 
     /**
@@ -1614,6 +1633,20 @@
         clearTimeout(this._userTokenRefreshTimer);
         this._userTokenRefreshTimer = null;
       }
+      const activeLoad = this._turnstileCancel ? this._activeLoad : null;
+      const activeSubmission = this._turnstileCancel
+        ? this._activeSubmission
+        : null;
+      if (this._turnstileCancel) {
+        this._turnstileCancel();
+        this._turnstileCancel = null;
+      }
+      if (activeLoad) {
+        await activeLoad.catch(() => {});
+      }
+      if (activeSubmission) {
+        await activeSubmission.catch(() => {});
+      }
       if (this.formioInstance?.destroy) this.formioInstance.destroy();
       this.formioInstance = null;
     }
@@ -1762,7 +1795,11 @@
 
     /** Headers for a schema, submit or file request; anonymous requests carry no credentials or host headers */
     _chefsHeaders(url, headers, anonymous) {
-      if (anonymous) return headers;
+      if (anonymous) {
+        return this._turnstileProof
+          ? { ...headers, 'X-Chefs-Turnstile-Proof': this._turnstileProof }
+          : headers;
+      }
       return this._mergeHeadersWithAuth(
         headers,
         this._buildAuthHeader(url),
@@ -1770,17 +1807,176 @@
       );
     }
 
+    async _readErrorJson(res) {
+      return res?.json ? res.json().catch(() => null) : null;
+    }
+
+    _withAnonymousHint(msg, status, code, anonymous) {
+      if (
+        anonymous &&
+        [401, 403, 404].includes(status) &&
+        code !== 'TURNSTILE_REQUIRED'
+      ) {
+        const sentence = /[.!?]$/.test(msg) ? msg : `${msg}.`;
+        return `${sentence} ${ANONYMOUS_HINT}`;
+      }
+      return msg;
+    }
+
+    _formatRequestError(res, errJson, fallback, anonymous) {
+      const msg = this.parsers.error(errJson) || fallback;
+      return this._withAnonymousHint(msg, res.status, errJson?.code, anonymous);
+    }
+
     /**
      * Error message for a failed schema or submit request
      * @param {boolean} anonymous - Whether the request was sent anonymously
      */
     async _requestError(res, fallback, anonymous) {
-      const msg = await this._parseError(res, fallback);
       if (anonymous && [401, 403, 404].includes(res.status)) {
-        const sentence = /[.!?]$/.test(msg) ? msg : `${msg}.`;
-        return `${sentence} ${ANONYMOUS_HINT}`;
+        const errJson = await this._readErrorJson(res);
+        return this._formatRequestError(res, errJson, fallback, anonymous);
       }
-      return msg;
+      const msg = await this._parseError(res, fallback);
+      return this._withAnonymousHint(msg, res.status, null, anonymous);
+    }
+
+    _readTurnstileGateEvent(event, iframe, expectedFormId) {
+      if (event.source !== iframe.contentWindow) return null;
+      const data = event.data;
+      if (!data || typeof data.type !== 'string') return null;
+      if (String(data.formId || '').toLowerCase() !== expectedFormId) {
+        return null;
+      }
+      return data;
+    }
+
+    _mountTurnstileIframe(host, iframe, onCancel) {
+      if (this.formioInstance) {
+        const dialog = FormViewerUtils.createElement('dialog', {
+          'aria-label': 'Bot verification',
+          style:
+            'border:0;border-radius:6px;padding:0;width:min(520px,92vw);max-width:520px;box-shadow:0 8px 30px rgba(0,0,0,0.3);overflow:hidden;',
+        });
+        dialog.appendChild(iframe);
+        host.replaceChildren(dialog);
+        if (typeof dialog.showModal === 'function') {
+          const handleCancel = (event) => {
+            event.preventDefault();
+            onCancel();
+          };
+          dialog.addEventListener('cancel', handleCancel);
+          dialog.showModal();
+          return () => {
+            dialog.removeEventListener('cancel', handleCancel);
+            if (dialog.open) dialog.close();
+            dialog.remove();
+          };
+        }
+      }
+      host.replaceChildren(iframe);
+      iframe.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      return () => iframe.remove();
+    }
+
+    _requestTurnstileVerification() {
+      if (this._turnstilePending) return this._turnstilePending;
+
+      const gateBase = this._resolveUrl('turnstileGate');
+      const gateUrl = new URL(gateBase, globalThis.location.href);
+      gateUrl.searchParams.set('origin', globalThis.location.origin);
+      const expectedOrigin = gateUrl.origin;
+      const expectedFormId = String(this.formId || '').toLowerCase();
+
+      const host =
+        this._root.querySelector('#turnstile-gate-container') ||
+        this._root.querySelector('#formio-container');
+      if (!host) {
+        return Promise.reject(
+          new Error('Bot verification could not be shown.')
+        );
+      }
+
+      this._turnstilePending = new Promise((resolve, reject) => {
+        const iframe = FormViewerUtils.createElement('iframe', {
+          src: gateUrl.toString(),
+          title: 'Bot verification',
+          style: 'width:100%;min-height:240px;border:0;display:block;',
+        });
+
+        let unmount = () => iframe.remove();
+        let readyTimer = setTimeout(() => {
+          cleanup();
+          reject(new Error('Bot verification is currently unavailable.'));
+        }, 15000);
+
+        const cleanup = () => {
+          clearTimeout(readyTimer);
+          globalThis.removeEventListener('message', onMessage);
+          unmount();
+          if (this._turnstileCancel === cancel) this._turnstileCancel = null;
+          this._turnstilePending = null;
+        };
+
+        const cancel = () => {
+          cleanup();
+          reject(new Error('Bot verification was cancelled.'));
+        };
+
+        const onMessage = (event) => {
+          if (event.origin !== expectedOrigin) return;
+          const data = this._readTurnstileGateEvent(
+            event,
+            iframe,
+            expectedFormId
+          );
+          if (!data) return;
+          if (data.type === 'chefs-turnstile:ready') {
+            clearTimeout(readyTimer);
+            return;
+          }
+          if (data.type === 'chefs-turnstile:cancelled') {
+            cancel();
+            return;
+          }
+          if (data.type === 'chefs-turnstile:verified') {
+            cleanup();
+            this._turnstileProof = data.proof || null;
+            resolve(this._turnstileProof);
+          }
+        };
+
+        this._turnstileCancel = cancel;
+        globalThis.addEventListener('message', onMessage);
+        unmount = this._mountTurnstileIframe(host, iframe, cancel);
+      });
+
+      return this._turnstilePending;
+    }
+
+    async _ensureFreshTurnstileProof(usedProof) {
+      if (this._turnstileProof && this._turnstileProof !== usedProof) {
+        return this._turnstileProof;
+      }
+      if (this._turnstileProof === usedProof) {
+        this._turnstileProof = null;
+      }
+      return this._requestTurnstileVerification();
+    }
+
+    async _fetchWithTurnstile(send, anonymous) {
+      const usedProof = this._turnstileProof;
+      let res = await send();
+      if (!anonymous || res.ok || res.status !== 403) {
+        return { res, errJson: null };
+      }
+      const errJson = await this._readErrorJson(res);
+      if (errJson?.code !== 'TURNSTILE_REQUIRED') {
+        return { res, errJson };
+      }
+      await this._ensureFreshTurnstileProof(usedProof);
+      res = await send();
+      return { res, errJson: null };
     }
 
     /** formio:submitDone detail, with the form's confirmation settings for the host to follow */
@@ -1815,7 +2011,11 @@
         // simplefile component routes; anonymous embeds have no download route
         files,
         deleteFile: `${files}/:fileId`,
-        ...(anonymous ? {} : { getFile: `${files}/:fileId` }),
+        ...(anonymous
+          ? {
+              turnstileGate: `${base}/webcomponents/v1/public/${fid}/turnstile-gate`,
+            }
+          : { getFile: `${files}/:fileId` }),
         uploadFile: anonymous ? files : `${files}?formId=${fid}`,
 
         // bcgeoaddress component routes
@@ -2346,15 +2546,36 @@
       if (!this._emit('formio:beforeLoadSchema', { url }, { cancelable: true }))
         return;
 
-      const res = await fetch(url, {
-        headers: this._chefsHeaders(url, {}, anonymous),
-      });
-      if (!res.ok) {
-        const msg = await this._requestError(
-          res,
-          'Failed to load form schema',
+      let res;
+      let errJson;
+      try {
+        ({ res, errJson } = await this._fetchWithTurnstile(
+          () =>
+            fetch(url, {
+              headers: this._chefsHeaders(url, {}, anonymous),
+            }),
           anonymous
-        );
+        ));
+      } catch (error) {
+        const msg = error?.message || 'Failed to load form schema';
+        this._emit('formio:error', { error: msg });
+        this._log.error('schema:error', { msg });
+        throw error;
+      }
+      if (!res.ok) {
+        const msg =
+          errJson !== null
+            ? this._formatRequestError(
+                res,
+                errJson,
+                'Failed to load form schema',
+                anonymous
+              )
+            : await this._requestError(
+                res,
+                'Failed to load form schema',
+                anonymous
+              );
         this._emit('formio:error', { error: msg });
         this._log.error('schema:error', { msg });
         throw new Error(msg);
@@ -2834,21 +3055,38 @@
       // debug: submit post
       this._emit('formio:submit', { submission });
       const body = JSON.stringify({ submission, draft: !isSubmit });
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: this._chefsHeaders(
-          url,
-          { 'Content-Type': 'application/json' },
+      let res;
+      let errJson;
+      try {
+        ({ res, errJson } = await this._fetchWithTurnstile(
+          () =>
+            fetch(url, {
+              method: 'POST',
+              headers: this._chefsHeaders(
+                url,
+                { 'Content-Type': 'application/json' },
+                anonymous
+              ),
+              body,
+            }),
           anonymous
-        ),
-        body,
-      });
+        ));
+      } catch (error) {
+        const msg = error?.message || 'Submission failed';
+        this._log.error('submit:error', { msg });
+        this._emit('formio:error', { error: msg });
+        throw error;
+      }
       if (!res.ok) {
-        const msg = await this._requestError(
-          res,
-          'Submission failed',
-          anonymous
-        );
+        const msg =
+          errJson !== null
+            ? this._formatRequestError(
+                res,
+                errJson,
+                'Submission failed',
+                anonymous
+              )
+            : await this._requestError(res, 'Submission failed', anonymous);
         this._log.error('submit:error', { msg });
         this._emit('formio:error', { error: msg });
         return;
@@ -3074,101 +3312,34 @@
      */
     async _handleFileUpload(formData, config = {}) {
       const uploadUrl = this._resolveUrl('uploadFile');
+      const anonymous = this._isAnonymous();
       this._log.info('File upload starting', { url: uploadUrl });
 
       try {
-        // Create XMLHttpRequest for progress tracking
-        return new Promise((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-          // Track upload progress
-          if (config.onUploadProgress) {
-            xhr.upload.addEventListener('progress', (event) => {
-              if (event.lengthComputable) {
-                config.onUploadProgress({
-                  loaded: event.loaded,
-                  total: event.total,
-                });
-              }
-            });
-          }
-
-          xhr.addEventListener('load', () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
-              try {
-                const response = JSON.parse(xhr.responseText);
-                this._log.info('File upload successful', { response });
-                resolve({ data: response });
-              } catch (parseError) {
-                this._log.error('Failed to parse upload response', {
-                  error: parseError.message,
-                });
-                const error = new Error('Invalid response format');
-                error.status = xhr.status;
-                error.detail = `${xhr.status} - Failed to parse response`;
-                reject(error);
-              }
-            } else {
-              this._log.error('File upload failed', {
-                status: xhr.status,
-                statusText: xhr.statusText,
-              });
-              const statusText = `Upload failed: ${xhr.status} ${xhr.statusText}`;
-              const error = new Error(statusText);
-              error.status = xhr.status;
-              error.detail = `${xhr.status} - ${xhr.statusText}`;
-              reject(error);
-            }
-          });
-
-          xhr.addEventListener('error', () => {
-            this._log.error('File upload network error');
-            const error = new Error('Network error during upload');
-            error.status = 0;
-            error.detail = '0 - Network error';
-            reject(error);
-          });
-
-          xhr.addEventListener('timeout', () => {
-            this._log.error('File upload timeout');
-            const error = new Error('Upload timeout');
-            error.status = 0;
-            error.detail = '0 - Timeout';
-            reject(error);
-          });
-
-          // Set timeout (30 seconds)
-          xhr.timeout = 30000;
-
-          // Open the request first
-          xhr.open('POST', uploadUrl);
-
-          // Set auth headers and other headers, but exclude Content-Type for multipart/form-data.
-          // A keyed upload keeps a non-Basic Authorization from config.
-          const mergedHeaders = this._chefsHeaders(
+        const usedProof = this._turnstileProof;
+        try {
+          return await this._uploadFileOnce(
             uploadUrl,
-            config.headers || {},
-            this._isAnonymous()
+            formData,
+            config,
+            anonymous
           );
-
-          // Filter out Content-Type if it's multipart/form-data to let browser set it automatically
-          const headers = {};
-          for (const [key, value] of Object.entries(mergedHeaders)) {
-            if (
-              key.toLowerCase() === 'content-type' &&
-              value.includes('multipart/form-data')
-            ) {
-              // Skip this header - let browser set it automatically with boundary
-              continue;
-            }
-            headers[key] = value;
+        } catch (error) {
+          if (
+            anonymous &&
+            error?.status === 403 &&
+            error?.code === 'TURNSTILE_REQUIRED'
+          ) {
+            await this._ensureFreshTurnstileProof(usedProof);
+            return await this._uploadFileOnce(
+              uploadUrl,
+              formData,
+              config,
+              anonymous
+            );
           }
-
-          for (const [key, value] of Object.entries(headers)) {
-            xhr.setRequestHeader(key, value);
-          }
-
-          xhr.send(formData);
-        });
+          throw error;
+        }
       } catch (error) {
         this._log.error('File upload error', { error: error.message });
         // Ensure error has the expected properties for SimpleFile component
@@ -3180,6 +3351,116 @@
         }
         throw error;
       }
+    }
+
+    _buildUploadError(xhr) {
+      const statusText = `Upload failed: ${xhr.status} ${xhr.statusText}`;
+      const error = new Error(statusText);
+      error.status = xhr.status;
+      error.detail = `${xhr.status} - ${xhr.statusText}`;
+      if (xhr.status === 403 && xhr.responseText) {
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed?.code) error.code = parsed.code;
+        } catch {
+          // Non-JSON 403 body.
+        }
+      }
+      return error;
+    }
+
+    _buildUploadHeaders(uploadUrl, configHeaders, anonymous) {
+      const mergedHeaders = this._chefsHeaders(
+        uploadUrl,
+        configHeaders || {},
+        anonymous
+      );
+      const headers = {};
+      for (const [key, value] of Object.entries(mergedHeaders)) {
+        if (
+          key.toLowerCase() === 'content-type' &&
+          value.includes('multipart/form-data')
+        ) {
+          continue;
+        }
+        headers[key] = value;
+      }
+      return headers;
+    }
+
+    _handleUploadLoad(xhr, resolve, reject) {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        this._log.error('File upload failed', {
+          status: xhr.status,
+          statusText: xhr.statusText,
+        });
+        reject(this._buildUploadError(xhr));
+        return;
+      }
+      try {
+        const response = JSON.parse(xhr.responseText);
+        this._log.info('File upload successful', { response });
+        resolve({ data: response });
+      } catch (parseError) {
+        this._log.error('Failed to parse upload response', {
+          error: parseError.message,
+        });
+        const error = new Error('Invalid response format');
+        error.status = xhr.status;
+        error.detail = `${xhr.status} - Failed to parse response`;
+        reject(error);
+      }
+    }
+
+    _uploadFileOnce(uploadUrl, formData, config, anonymous) {
+      // Create XMLHttpRequest for progress tracking
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        if (config.onUploadProgress) {
+          xhr.upload.addEventListener('progress', (event) => {
+            if (event.lengthComputable) {
+              config.onUploadProgress({
+                loaded: event.loaded,
+                total: event.total,
+              });
+            }
+          });
+        }
+
+        xhr.addEventListener('load', () =>
+          this._handleUploadLoad(xhr, resolve, reject)
+        );
+
+        xhr.addEventListener('error', () => {
+          this._log.error('File upload network error');
+          const error = new Error('Network error during upload');
+          error.status = 0;
+          error.detail = '0 - Network error';
+          reject(error);
+        });
+
+        xhr.addEventListener('timeout', () => {
+          this._log.error('File upload timeout');
+          const error = new Error('Upload timeout');
+          error.status = 0;
+          error.detail = '0 - Timeout';
+          reject(error);
+        });
+
+        xhr.timeout = 30000;
+        xhr.open('POST', uploadUrl);
+
+        const headers = this._buildUploadHeaders(
+          uploadUrl,
+          config.headers,
+          anonymous
+        );
+        for (const [key, value] of Object.entries(headers)) {
+          xhr.setRequestHeader(key, value);
+        }
+
+        xhr.send(formData);
+      });
     }
 
     /**
@@ -3259,13 +3540,18 @@
       }
 
       const deleteUrl = this._resolveUrl('deleteFile', { fileId });
+      const anonymous = this._isAnonymous();
       this._log.info('File delete starting', { fileId, url: deleteUrl });
 
       try {
-        const response = await fetch(deleteUrl, {
-          method: 'DELETE',
-          headers: this._chefsHeaders(deleteUrl, {}, this._isAnonymous()),
-        });
+        const { res: response } = await this._fetchWithTurnstile(
+          () =>
+            fetch(deleteUrl, {
+              method: 'DELETE',
+              headers: this._chefsHeaders(deleteUrl, {}, anonymous),
+            }),
+          anonymous
+        );
 
         if (!response.ok) {
           const errorMsg = `Delete failed: ${response.status} ${response.statusText}`;
@@ -3811,6 +4097,7 @@
                     <div class="v-container v-container--fluid v-locale--is-ltr">
                       <div>
                         <div class="form-wrapper">
+                          <div id="turnstile-gate-container"></div>
                           <div id="formio-container"></div>
                         </div>
                       </div>

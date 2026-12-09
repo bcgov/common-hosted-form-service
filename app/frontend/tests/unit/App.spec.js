@@ -159,4 +159,46 @@ describe('App.vue', () => {
 
     expect(initSpy).toHaveBeenCalledOnce();
   });
+
+  it('hides header, nav, banner, and footer when minimal=true on a formSubmitMode route', async () => {
+    const wrapper = mountApp(
+      {
+        name: 'FormSubmit',
+        meta: { formSubmitMode: true },
+        query: { f: 'form-1', minimal: 'true' },
+      },
+      {
+        VLayout: { template: '<div><slot /></div>' },
+        VMain: { template: '<div><slot /></div>' },
+      }
+    );
+
+    await flushPromises();
+
+    expect(wrapper.vm.isMinimalMode).toBe(true);
+    expect(wrapper.find('b-c-gov-header-stub').exists()).toBe(false);
+    expect(wrapper.find('b-c-gov-nav-bar-stub').exists()).toBe(false);
+    expect(wrapper.find('b-c-gov-enterprise-banner-stub').exists()).toBe(false);
+    expect(wrapper.find('b-c-gov-footer-stub').exists()).toBe(false);
+  });
+
+  it('ignores minimal=true on routes outside formSubmitMode', async () => {
+    const wrapper = mountApp(
+      {
+        name: 'Admin',
+        meta: {},
+        query: { minimal: 'true' },
+      },
+      {
+        VLayout: { template: '<div><slot /></div>' },
+        VMain: { template: '<div><slot /></div>' },
+      }
+    );
+
+    await flushPromises();
+
+    expect(wrapper.vm.isMinimalMode).toBe(false);
+    expect(wrapper.find('b-c-gov-header-stub').exists()).toBe(true);
+    expect(wrapper.find('b-c-gov-footer-stub').exists()).toBe(true);
+  });
 });

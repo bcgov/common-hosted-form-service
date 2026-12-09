@@ -509,9 +509,9 @@ async function getFormSchema() {
 
 async function loadFormByVersion() {
   versionIdToSubmitTo.value = properties.versionId;
-  const response = await formService.readVersion(
-    properties.formId,
-    properties.versionId
+  const response = await withTurnstileVerification(
+    () => formService.readVersion(properties.formId, properties.versionId),
+    { onLoad: true }
   );
   if (!response.data || !response.data.schema) {
     throw new Error(
@@ -1031,9 +1031,9 @@ async function loadOfflineEntryForEdit(entryId) {
     versionIdToSubmitTo.value = cached.versionId || entry.versionId;
   } else {
     try {
-      const response = await formService.readVersion(
-        entry.formId,
-        entry.versionId
+      const response = await withTurnstileVerification(
+        () => formService.readVersion(entry.formId, entry.versionId),
+        { onLoad: true }
       );
       form.value = response.data;
       version.value = response.data.version;
@@ -1051,10 +1051,12 @@ async function loadOfflineEntryForEdit(entryId) {
       // Save would overwrite the queued entry with no submission data.
       offlineQueue.endEdit(entry.id);
       editingEntry.value = null;
-      notificationStore.addNotification({
-        text: t('trans.offlineSubmission.editEntryUnavailable'),
-        consoleError: error,
-      });
+      if (error !== verificationCancelled) {
+        notificationStore.addNotification({
+          text: t('trans.offlineSubmission.editEntryUnavailable'),
+          consoleError: error,
+        });
+      }
       await router.replace({
         name: 'FormSubmit',
         query: { f: properties.formId },

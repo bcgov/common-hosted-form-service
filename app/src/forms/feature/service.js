@@ -3,7 +3,46 @@ const falsey = require('falsey');
 const Problem = require('api-problem');
 const uuid = require('uuid');
 
-const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant } = require('../common/models');
+const { FeatureFlag, FeatureFlagForm, FeatureFlagTenant, FormTenant } = require('../common/models');
+
+const TURNSTILE = 'turnstile';
+const DENYLIST = 'denylist';
+
+const findFormTenantFlag = (featureId, formId) =>
+  FeatureFlagTenant.query().modify('filterFeatureFlagId', featureId).whereIn('tenantId', FormTenant.query().select('tenantId').modify('filterFormId', formId)).first();
+
+const findFormTenantFlags = (formId) => FeatureFlagTenant.query().whereIn('tenantId', FormTenant.query().select('tenantId').modify('filterFormId', formId));
+
+const toValidUuid = (value) => (value && uuid.validate(value) ? value : null);
+
+const hasFormEntry = (featureId, formId) => FeatureFlagForm.query().modify('filterFeatureFlagId', featureId).modify('filterFormId', formId).first();
+
+const hasTenantEntry = (featureId, tenantId) => FeatureFlagTenant.query().modify('filterFeatureFlagId', featureId).modify('filterTenantId', tenantId).first();
+
+const isDenylistAllowed = async (feature, validForm, validTenant) => {
+  if (!feature.allowAll) return false;
+  if (validForm && (await hasFormEntry(feature.id, validForm))) return false;
+  if (validTenant && (await hasTenantEntry(feature.id, validTenant))) return false;
+  if (validForm && (await findFormTenantFlag(feature.id, validForm))) return false;
+  return true;
+};
+
+const isAllowlistAllowed = async (feature, validForm, validTenant) => {
+  if (feature.allowAll) return true;
+  if (validForm && (await hasFormEntry(feature.id, validForm))) return true;
+  if (validTenant && (await hasTenantEntry(feature.id, validTenant))) return true;
+  return false;
+};
+
+const evaluateFeatureForContext = (feature, { formSet, tenantSet, formTenantSet }) => {
+  const enabled = service.isEnabled(feature.code);
+  if (feature.mode === DENYLIST) {
+    const exempted = formSet.has(feature.id) || tenantSet.has(feature.id) || formTenantSet.has(feature.id);
+    return enabled && feature.allowAll && !exempted;
+  }
+  const allowed = feature.allowAll || formSet.has(feature.id) || tenantSet.has(feature.id);
+  return enabled && allowed;
+};
 
 const service = {
   /**
@@ -27,33 +66,30 @@ const service = {
   },
 
   /**
-   * Allowlist gate (independent of the master switch): a feature is allowed for a
-   * context when it is universal (allowAll) OR the form OR the tenant is allowlisted.
+   * Policy gate (independent of the master switch).
+   * Allowlist flags apply when universal (allowAll) OR form OR tenant is listed.
+   * Denylist flags apply when allowAll is true AND neither the form, the tenant,
+   * nor the form's stored tenant is listed.
    */
   isAllowed: async (code, { formId, tenantId } = {}) => {
     const feature = await FeatureFlag.query().modify('findByCode', code).first();
-    if (!feature) return false;
-    if (feature.allowAll) return true;
-    if (formId && uuid.validate(formId)) {
-      const match = await FeatureFlagForm.query().modify('filterFeatureFlagId', feature.id).modify('filterFormId', formId).first();
-      if (match) return true;
-    }
-    if (tenantId && uuid.validate(tenantId)) {
-      const match = await FeatureFlagTenant.query().modify('filterFeatureFlagId', feature.id).modify('filterTenantId', tenantId).first();
-      if (match) return true;
-    }
-    return false;
+    if (!feature) return code === TURNSTILE;
+
+    const validForm = toValidUuid(formId);
+    const validTenant = toValidUuid(tenantId);
+    return feature.mode === DENYLIST ? isDenylistAllowed(feature, validForm, validTenant) : isAllowlistAllowed(feature, validForm, validTenant);
   },
 
   /**
    * Full resolution for a single feature in a context.
-   * active = enabled (config) AND allowed (allowAll OR form OR tenant).
+   * active = enabled (config) AND allowed.
    */
   resolve: async (code, ctx = {}) => {
     const feature = await FeatureFlag.query().modify('findByCode', code).first();
     const enabled = service.isEnabled(code);
     if (!feature) {
-      return { code, enabled, allowAll: false, allowed: false, active: false };
+      const allowed = code === TURNSTILE;
+      return { code, enabled, allowAll: allowed, allowed, active: enabled && allowed };
     }
     const allowed = await service.isAllowed(code, ctx);
     return { code, enabled, allowAll: feature.allowAll, allowed, active: enabled && allowed };
@@ -69,18 +105,23 @@ const service = {
     if (code) query.modify('findByCode', code);
     const features = await query;
 
-    const validForm = formId && uuid.validate(formId) ? formId : null;
-    const validTenant = tenantId && uuid.validate(tenantId) ? tenantId : null;
-    const formMatches = validForm ? await FeatureFlagForm.query().modify('filterFormId', validForm) : [];
-    const tenantMatches = validTenant ? await FeatureFlagTenant.query().modify('filterTenantId', validTenant) : [];
-    const formSet = new Set(formMatches.map((r) => r.featureFlagId));
-    const tenantSet = new Set(tenantMatches.map((r) => r.featureFlagId));
+    const validForm = toValidUuid(formId);
+    const validTenant = toValidUuid(tenantId);
+    const hasDenylist = features.some((f) => f.mode === DENYLIST);
+    const [formMatches, tenantMatches, formTenantMatches] = await Promise.all([
+      validForm ? FeatureFlagForm.query().modify('filterFormId', validForm) : [],
+      validTenant ? FeatureFlagTenant.query().modify('filterTenantId', validTenant) : [],
+      validForm && hasDenylist ? findFormTenantFlags(validForm) : [],
+    ]);
+    const sets = {
+      formSet: new Set(formMatches.map((r) => r.featureFlagId)),
+      tenantSet: new Set(tenantMatches.map((r) => r.featureFlagId)),
+      formTenantSet: new Set(formTenantMatches.map((r) => r.featureFlagId)),
+    };
 
     const result = {};
     for (const f of features) {
-      const enabled = service.isEnabled(f.code);
-      const allowed = f.allowAll || formSet.has(f.id) || tenantSet.has(f.id);
-      result[f.code] = enabled && allowed;
+      result[f.code] = evaluateFeatureForContext(f, sets);
     }
     return result;
   },

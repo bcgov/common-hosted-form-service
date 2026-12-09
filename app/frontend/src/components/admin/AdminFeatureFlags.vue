@@ -63,6 +63,8 @@ const allowlistHeaders = computed(() => [
   },
 ]);
 
+const isDenylist = computed(() => featureFlag.value?.mode === 'denylist');
+
 const formItems = computed(() =>
   (featureFlag.value?.forms ?? []).map((id) => ({ id }))
 );
@@ -215,7 +217,11 @@ async function removeTenant(tenantId) {
           >
             <template #label>
               <span :lang="lang">{{
-                $t('trans.adminFeatureFlags.universalLabel')
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.universalDenylistLabel'
+                    : 'trans.adminFeatureFlags.universalLabel'
+                )
               }}</span>
             </template>
           </v-switch>
@@ -230,18 +236,28 @@ async function removeTenant(tenantId) {
               data-test="featureFlags-tab-forms"
               :lang="lang"
             >
-              {{ $t('trans.adminFeatureFlags.formsAllowlist') }} ({{
-                formItems.length
-              }})
+              {{
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.formsDenylist'
+                    : 'trans.adminFeatureFlags.formsAllowlist'
+                )
+              }}
+              ({{ formItems.length }})
             </v-tab>
             <v-tab
               value="tenants"
               data-test="featureFlags-tab-tenants"
               :lang="lang"
             >
-              {{ $t('trans.adminFeatureFlags.tenantsAllowlist') }} ({{
-                tenantItems.length
-              }})
+              {{
+                $t(
+                  isDenylist
+                    ? 'trans.adminFeatureFlags.tenantsDenylist'
+                    : 'trans.adminFeatureFlags.tenantsAllowlist'
+                )
+              }}
+              ({{ tenantItems.length }})
             </v-tab>
           </v-tabs>
 
@@ -297,7 +313,13 @@ async function removeTenant(tenantId) {
                 :items="formItems"
                 item-key="id"
                 :search="formSearch"
-                :no-data-text="$t('trans.adminFeatureFlags.noForms')"
+                :no-data-text="
+                  $t(
+                    isDenylist
+                      ? 'trans.adminFeatureFlags.noExemptForms'
+                      : 'trans.adminFeatureFlags.noForms'
+                  )
+                "
                 :lang="lang"
               >
                 <template #item.id="{ item }">
@@ -370,7 +392,13 @@ async function removeTenant(tenantId) {
                 :items="tenantItems"
                 item-key="id"
                 :search="tenantSearch"
-                :no-data-text="$t('trans.adminFeatureFlags.noTenants')"
+                :no-data-text="
+                  $t(
+                    isDenylist
+                      ? 'trans.adminFeatureFlags.noExemptTenants'
+                      : 'trans.adminFeatureFlags.noTenants'
+                  )
+                "
                 :lang="lang"
               >
                 <template #item.id="{ item }">
