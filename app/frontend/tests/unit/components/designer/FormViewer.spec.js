@@ -2337,6 +2337,39 @@ describe('FormViewer.vue', () => {
   });
 
   describe('onSubmit', () => {
+    it('creates one record when submit events overlap and while redirecting', async () => {
+      const wrapper = shallowMount(FormViewer, {
+        props: { formId },
+        global: {
+          provide: { setWideLayout: vi.fn() },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+      await flushPromises();
+      wrapper.vm.isFormScheduleExpired = false;
+
+      let resolveSave;
+      createSubmissionSpy.mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSave = resolve))
+      );
+      const emit = vi.fn();
+      wrapper.vm.currentForm = { events: { emit } };
+      const submission = { data: {} };
+
+      const firstSubmit = wrapper.vm.onSubmit(submission);
+      await wrapper.vm.onSubmit(submission);
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(1);
+
+      resolveSave({ status: 201, data: { id: 'saved-submission' } });
+      await firstSubmit;
+      await wrapper.vm.onSubmit(submission);
+
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith('formio.submitDone');
+    });
+
     it('if preview, it will alert and set confirmSubmit to false', async () => {
       const wrapper = shallowMount(FormViewer, {
         props: {
