@@ -2337,6 +2337,39 @@ describe('FormViewer.vue', () => {
   });
 
   describe('onSubmit', () => {
+    it('creates one record when submit events overlap and while redirecting', async () => {
+      const wrapper = shallowMount(FormViewer, {
+        props: { formId },
+        global: {
+          provide: { setWideLayout: vi.fn() },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+      await flushPromises();
+      wrapper.vm.isFormScheduleExpired = false;
+
+      let resolveSave;
+      createSubmissionSpy.mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSave = resolve))
+      );
+      const emit = vi.fn();
+      wrapper.vm.currentForm = { events: { emit } };
+      const submission = { data: {} };
+
+      const firstSubmit = wrapper.vm.onSubmit(submission);
+      await wrapper.vm.onSubmit(submission);
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(1);
+
+      resolveSave({ status: 201, data: { id: 'saved-submission' } });
+      await firstSubmit;
+      await wrapper.vm.onSubmit(submission);
+
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith('formio.submitDone');
+    });
+
     it('if preview, it will alert and set confirmSubmit to false', async () => {
       const wrapper = shallowMount(FormViewer, {
         props: {
@@ -2442,7 +2475,7 @@ describe('FormViewer.vue', () => {
       expect(addNotificationSpy).toBeCalledTimes(1);
     });
 
-    it('increments reRenderFormIo and shows notification when doSubmit returns error, does NOT emit submitDone', async () => {
+    it('shows a save error and allows the next submit to reach the submission service', async () => {
       // override default implementation
       updateSubmissionSpy.mockImplementationOnce(() => {
         return {
@@ -2479,15 +2512,59 @@ describe('FormViewer.vue', () => {
 
       addNotificationSpy.mockReset();
 
-      await wrapper.vm.onSubmit({
+      const submission = {
         data: {
           lateEntry: false,
         },
-      });
+      };
+      await wrapper.vm.onSubmit(submission);
 
+      expect(updateSubmissionSpy).toHaveBeenCalledTimes(1);
       expect(wrapper.vm.reRenderFormIo).toEqual(1);
       expect(addNotificationSpy).toBeCalledTimes(1);
       expect(emit).toBeCalledTimes(0);
+
+      await wrapper.vm.onSubmit(submission);
+
+      expect(updateSubmissionSpy).toHaveBeenCalledTimes(2);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('formio.submitDone');
+    });
+
+    it('allows the next submit to reach the submission service after verification is cancelled', async () => {
+      const wrapper = shallowMount(FormViewer, {
+        props: { formId },
+        global: {
+          provide: { setWideLayout: vi.fn() },
+          plugins: [pinia],
+          stubs: { ...STUBS, VDialog: true },
+        },
+      });
+      await flushPromises();
+      wrapper.vm.form = {
+        id: formId,
+        identityProviders: [{ code: 'bceid-basic' }],
+      };
+      wrapper.vm.isFormScheduleExpired = false;
+      const emit = vi.fn();
+      wrapper.vm.currentForm = { events: { emit } };
+      createSubmissionSpy.mockRejectedValueOnce({
+        response: { status: 403, data: { code: 'TURNSTILE_REQUIRED' } },
+      });
+      const submission = { data: {} };
+
+      const firstSubmit = wrapper.vm.onSubmit(submission);
+      await flushPromises();
+      expect(wrapper.vm.showVerification).toBe(true);
+
+      wrapper.vm.resolveVerification(false);
+      await firstSubmit;
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(1);
+      expect(emit).not.toHaveBeenCalled();
+
+      await wrapper.vm.onSubmit(submission);
+
+      expect(createSubmissionSpy).toHaveBeenCalledTimes(2);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('formio.submitDone');
     });
 
     it('emits submitDone event when doSubmit succeeds', async () => {

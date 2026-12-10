@@ -111,6 +111,7 @@ const json_csv = ref({
   file_name: String,
 });
 const loadingSubmission = ref(false);
+let submissionInProgress = false;
 const permissions = ref([]);
 const reRenderFormIo = ref(0);
 const saveDraftDialog = ref(false);
@@ -930,27 +931,34 @@ async function onSubmit(sub) {
     return;
   }
 
-  const errors = await doSubmit(sub);
-
-  // if we are here, the submission has been saved to our db
-  // the passed in submission is the formio submission, not our db persisted submission record...
-  // fire off the submitDone event.
-  if (errors === verificationCancelled) {
-    submission.value = sub;
-    reRenderFormIo.value += 1;
-  } else if (errors) {
-    notificationStore.addNotification({
-      text: errors,
-      consoleError: t('trans.formViewer.submissionsSubmitErrMsg', {
-        errors: errors,
-      }),
-    });
-    // On error: reset button state without triggering navigation
-    // Force re-render form.io to reset submit button state
-    reRenderFormIo.value += 1;
-  } else if (currentForm.value?.events) {
-    // On success: emit submitDone to reset button AND trigger navigation via onSubmitDone handler
-    currentForm.value.events.emit('formio.submitDone');
+  // Form.io can emit another submit while CHEFS is still saving or redirecting.
+  if (submissionInProgress) return;
+  submissionInProgress = true;
+  let saved = false;
+  try {
+    const errors = await doSubmit(sub);
+    if (errors === verificationCancelled) {
+      submission.value = sub;
+      reRenderFormIo.value += 1;
+    } else if (errors) {
+      notificationStore.addNotification({
+        text: errors,
+        consoleError: t('trans.formViewer.submissionsSubmitErrMsg', {
+          errors,
+        }),
+      });
+      reRenderFormIo.value += 1;
+    } else {
+      // Keep the guard active until the viewer is replaced after completion.
+      saved = true;
+      if (currentForm.value?.events) {
+        currentForm.value.events.emit('formio.submitDone');
+      } else {
+        await onSubmitDone();
+      }
+    }
+  } finally {
+    if (!saved) submissionInProgress = false;
   }
 }
 
