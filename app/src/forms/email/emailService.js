@@ -1,3 +1,4 @@
+const Problem = require('api-problem');
 const fs = require('fs');
 const Handlebars = require('handlebars');
 const path = require('path');
@@ -9,6 +10,9 @@ const { EmailProperties, EmailTypes } = require('../common/constants');
 const formService = require('../form/service');
 const moment = require('moment');
 const { currentUser } = require('../auth/middleware/userAccess');
+
+// safe: subjects are plain text, not HTML.
+const SUBJECT_TEMPLATE = '{{ subject | safe }}';
 
 /**
  * Replace the {{ handlebar }} expressions in a string with the values from a
@@ -234,10 +238,15 @@ const service = {
   _sendEmailTemplate: async (configData, contexts) => {
     try {
       // CHES rejects untrimmed addresses and contexts with no recipients (e.g. Completed on an anonymous submission)
-      const addressed = contexts.map((c) => ({ ...c, to: c.to?.map((e) => (typeof e === 'string' ? e.trim() : e)).filter(Boolean) })).filter((c) => c.to?.length);
+      const addressed = contexts
+        .map((c) => ({ ...c, context: { ...c.context, subject: configData.subject }, to: c.to?.map((e) => (typeof e === 'string' ? e.trim() : e)).filter(Boolean) }))
+        .filter((c) => c.to?.length);
       if (!addressed.length) {
         log.info(`No recipients for "${configData.subject}"; skipping CHES send`, { function: '_sendEmailTemplate' });
         return {};
+      }
+      if (!configData.subject?.trim()) {
+        throw new Problem(422, { detail: 'Email subject is empty' });
       }
       const mergedHtml = service._mergeEmailTemplate(configData.bodyTemplate);
       const data = {
@@ -245,7 +254,7 @@ const service = {
         bodyType: 'html',
         contexts: addressed,
         from: EmailProperties.FROM_EMAIL,
-        subject: configData.subject,
+        subject: SUBJECT_TEMPLATE,
         title: configData.title,
         priority: configData.priority,
         messageLinkText: configData.messageLinkText,

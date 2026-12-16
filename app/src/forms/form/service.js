@@ -1,5 +1,5 @@
 const Problem = require('api-problem');
-const { ref, UniqueViolationError } = require('objection');
+const { UniqueViolationError } = require('objection');
 const uuid = require('uuid');
 const { EmailTypes, ScheduleType, TenantRoles } = require('../common/constants');
 const eventService = require('../event/eventService');
@@ -27,6 +27,7 @@ const {
   FormGroup,
   FormMigrationLog,
 } = require('../common/models');
+const { submissionDataField } = require('../common/models/utils');
 const { falsey, findFileIds, queryUtils, typeUtils } = require('../common/utils');
 const { checkIsFormExpired, isDateValid, isDateInFuture, validateSubmissionSchedule } = require('../common/scheduleService');
 const { Permissions, Roles, Statuses, turnstile } = require('../common/constants');
@@ -642,7 +643,7 @@ const service = {
 
     query.select(
       selection,
-      fields.map((f) => ref(`submission:data.${f}`).as(f.split('.').slice(-1)))
+      fields.map((f) => submissionDataField(f))
     );
 
     if (params.paginationEnabled) {
@@ -1189,7 +1190,7 @@ const service = {
     return FormSubmission.query()
       .select(
         'id',
-        fields.map((f) => ref(`submission:data.${f}`).as(f.split('.').slice(-1)))
+        fields.map((f) => submissionDataField(f))
       )
       .where('formVersionId', formVersionId)
       .modify('orderDescending');

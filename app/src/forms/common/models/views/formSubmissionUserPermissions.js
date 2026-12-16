@@ -20,17 +20,10 @@ class FormSubmissionUserPermissions extends Model {
         }
       },
       filterByPermissions(query, permissions) {
-        if (permissions) {
-          const _permissions = utils.toArray(permissions);
-          let clauses = [];
-
-          if (_permissions.length) {
-            clauses.push(utils.inArrayFilter('permissions', _permissions));
-          }
-
-          if (clauses.length) {
-            query.whereRaw(`(${clauses.join(' or ')})`);
-          }
+        const values = utils.toArray(permissions);
+        if (values.length) {
+          const filter = utils.inArrayFilter('permissions', values);
+          query.whereRaw(`(${filter.sql})`, filter.bindings);
         }
       },
     };
