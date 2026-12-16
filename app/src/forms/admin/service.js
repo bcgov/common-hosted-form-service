@@ -258,13 +258,11 @@ const service = {
       const adminExternalAPI = await AdminExternalAPI.query(trx).findById(id);
       const regex = /^[A-Z]{2,5}$/; // Ministry constants are in the Frontend, they are 2 to 5 Capital chars
       if (regex.test(adminExternalAPI.ministry)) {
-        // this will protect from sql injection.
-        // this should be removed when form API and db are updated to restrict form Ministry values.
         const delimiter = '?';
         const baseUrl = data.endpointUrl.split(delimiter)[0];
         await ExternalAPI.query(trx)
           .patch({ code: ExternalAPIStatuses.APPROVED })
-          .whereRaw(`"formId" in (select id from form where ministry = '${adminExternalAPI.ministry}')`)
+          .whereIn('formId', Form.query(trx).select('id').where('ministry', adminExternalAPI.ministry))
           .andWhere('endpointUrl', 'ilike', `${baseUrl}%`)
           .andWhere('code', ExternalAPIStatuses.SUBMITTED);
       }

@@ -116,11 +116,6 @@ class Form extends Timestamps(Model) {
           query.where('active', value);
         }
       },
-      filterLabels(query, value) {
-        if (value) {
-          query.whereRaw(`'${value}' = ANY (labels)`);
-        }
-      },
       orderNameAscending(builder) {
         builder.orderByRaw('lower("name")');
       },
