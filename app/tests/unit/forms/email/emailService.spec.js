@@ -27,6 +27,7 @@ describe('_sendEmailTemplate', () => {
       showSubmissionConfirmation: 'confirmation',
       submissionReceivedEmails: ['x@y.com', 'a@b.com'],
     },
+    subject: 'Subject',
   };
 
   beforeEach(() => {
@@ -73,7 +74,7 @@ describe('_sendEmailTemplate', () => {
 
     await emailService._sendEmailTemplate(configData, [{ context: { n: 1 }, to: [' a@b.com ', '', null] }, { context: { n: 2 }, to: ['  '] }, { context: { n: 3 } }]);
 
-    expect(chesService.merge).toBeCalledWith(expect.objectContaining({ contexts: [{ context: { n: 1 }, to: ['a@b.com'] }] }));
+    expect(chesService.merge).toBeCalledWith(expect.objectContaining({ contexts: [{ context: { n: 1, subject: 'Subject' }, to: ['a@b.com'] }] }));
   });
 
   it('should skip chesService when no context has a recipient', async () => {
@@ -92,7 +93,54 @@ describe('_sendEmailTemplate', () => {
 
     await emailService._sendEmailTemplate(configData, [{ to: [['a@b.com'], 1] }]);
 
-    expect(chesService.merge).toBeCalledWith(expect.objectContaining({ contexts: [{ to: [['a@b.com'], 1] }] }));
+    expect(chesService.merge).toBeCalledWith(expect.objectContaining({ contexts: [{ context: { subject: 'Subject' }, to: [['a@b.com'], 1] }] }));
+  });
+
+  describe('subject', () => {
+    beforeEach(() => {
+      jest.spyOn(chesService, 'merge').mockResolvedValue('sent');
+      jest.spyOn(emailService, '_mergeEmailTemplate').mockReturnValue('merged');
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should send the subject in each context', async () => {
+      await emailService._sendEmailTemplate({ ...configData, subject: 'Form A Submission' }, [{ context: { n: 1, subject: 'Other' }, to: ['a@b.com'] }, { to: ['c@d.com'] }]);
+
+      expect(chesService.merge).toBeCalledWith(
+        expect.objectContaining({
+          subject: '{{ subject | safe }}',
+          contexts: [
+            { context: { n: 1, subject: 'Form A Submission' }, to: ['a@b.com'] },
+            { context: { subject: 'Form A Submission' }, to: ['c@d.com'] },
+          ],
+        })
+      );
+    });
+
+    it('should send the subject unchanged', async () => {
+      await emailService._sendEmailTemplate({ ...configData, subject: '  Form A  Submission ' }, [{ to: ['a@b.com'] }]);
+
+      expect(chesService.merge.mock.calls[0][0].contexts[0].context.subject).toBe('  Form A  Submission ');
+    });
+
+    it.each(['', ' ', undefined, null])('should not send an email with subject %p', async (subject) => {
+      await expect(emailService._sendEmailTemplate({ ...configData, subject }, [{ to: ['a@b.com'] }])).rejects.toMatchObject({
+        status: 422,
+        detail: 'Email subject is empty',
+      });
+
+      expect(chesService.merge).not.toBeCalled();
+    });
+
+    it('should skip a blank subject when no context has a recipient', async () => {
+      const result = await emailService._sendEmailTemplate({ ...configData, subject: '' }, [{ to: [' '] }]);
+
+      expect(result).toEqual({});
+      expect(chesService.merge).not.toBeCalled();
+    });
   });
 });
 

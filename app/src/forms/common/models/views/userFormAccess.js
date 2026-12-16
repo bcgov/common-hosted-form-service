@@ -60,39 +60,29 @@ class UserFormAccess extends Model {
         }
       },
       filterByAccess(query, idps, roles, permissions) {
-        if (idps || roles || permissions) {
-          const _idps = utils.toArray(idps);
-          const _roles = utils.toArray(roles);
-          const _permissions = utils.toArray(permissions);
-          let clauses = [];
+        const clauses = [];
 
-          if (_idps.length) {
-            if (_idps.length === 1 && _idps[0] === '*') {
-              clauses.push('(\'{}\'::varchar[] = "roles" and array_length("idps", 1) > 0)');
-            } else {
-              clauses.push(`('{}'::varchar[] = "roles" and (${utils.inArrayClause('idps', _idps)}))`);
-            }
-          }
+        const idpValues = utils.toArray(idps);
+        if (idpValues.length) {
+          const idpMatch = utils.isWildcard(idpValues) ? utils.nonEmptyArray('idps') : utils.inArrayClause('idps', idpValues);
+          clauses.push({ sql: `('{}'::varchar[] = "roles" and (${idpMatch.sql}))`, bindings: idpMatch.bindings });
+        }
 
-          if (_roles.length) {
-            if (_roles.length === 1 && _roles[0] === '*') {
-              clauses.push('array_length("roles", 1) > 0');
-            } else {
-              clauses.push(utils.inArrayFilter('roles', _roles));
-            }
+        for (const [column, values] of [
+          ['roles', roles],
+          ['permissions', permissions],
+        ]) {
+          const columnValues = utils.toArray(values);
+          if (columnValues.length) {
+            clauses.push(utils.anyInArray(column, columnValues));
           }
+        }
 
-          if (_permissions.length) {
-            if (_permissions.length === 1 && _permissions[0] === '*') {
-              clauses.push('array_length("permissions", 1) > 0');
-            } else {
-              clauses.push(utils.inArrayFilter('permissions', _permissions));
-            }
-          }
-
-          if (clauses.length) {
-            query.whereRaw(`(${clauses.join(' or ')})`);
-          }
+        if (clauses.length) {
+          query.whereRaw(
+            `(${clauses.map((c) => c.sql).join(' or ')})`,
+            clauses.flatMap((c) => c.bindings)
+          );
         }
       },
       filterTenantId(query, value) {
