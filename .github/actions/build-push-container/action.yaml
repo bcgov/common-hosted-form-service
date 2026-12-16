@@ -143,6 +143,12 @@ runs:
         username: ${{ inputs.dockerhub_username }}
         password: ${{ inputs.dockerhub_token }}
 
+    # Hosted runners come with their own Docker Hub login; without Docker Hub inputs, pull anonymously.
+    - name: Logout of runner Dockerhub login
+      if: env.HAS_DOCKERHUB != 'true'
+      shell: bash
+      run: docker logout
+
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4
 
