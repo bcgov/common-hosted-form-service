@@ -27,6 +27,8 @@ const goodCurrentUser = {
 
 const token = 'token!';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const goodProxyHeaderInfo = {
   ...goodPayload,
   ...goodCurrentUser,
@@ -95,13 +97,16 @@ describe('Proxy Service', () => {
       await expect(result).toStrictEqual(ids);
       expect(MockModel.query).toBeCalledTimes(0); // no submission id, no query
     });
-    it('should return form and version id when submission id not found', async () => {
-      const payload = { formId: null, versionId: null, submissionId: '1' };
-      const meta = null; // meta query result
-      const ids = { formId: null, versionId: null, submissionId: '1' }; // _getIds result
-      MockModel.mockResolvedValue(meta);
+    it('should use the form and version of the submission over the payload', async () => {
+      const payload = { formId: 'a', versionId: 'b', submissionId: '1' };
+      MockModel.mockResolvedValue({ formId: '2', formVersionId: '3', submissionId: '1' });
       const result = await service._getIds(payload);
-      await expect(result).toStrictEqual(ids);
+      expect(result).toStrictEqual({ formId: '2', versionId: '3', submissionId: '1' });
+    });
+    it('should throw error when submission id not found', async () => {
+      const payload = { formId: '2', versionId: '3', submissionId: '1' };
+      MockModel.mockResolvedValue(null);
+      await expect(service._getIds(payload)).rejects.toMatchObject({ status: 404 });
       expect(MockModel.query).toBeCalledTimes(1); // submission id means we query
       expect(MockModel.first).toBeCalledTimes(1);
     });
@@ -126,8 +131,9 @@ describe('Proxy Service', () => {
       expect(result).toBeTruthy();
       expect(result['X-CHEFS-PROXY-DATA']).toBeTruthy();
       // check the encryption...
-      const decrypted = encryptionService.decryptProxy(result['X-CHEFS-PROXY-DATA']);
-      expect(JSON.parse(decrypted)).toMatchObject(goodProxyHeaderInfo);
+      const decrypted = JSON.parse(encryptionService.decryptProxy(result['X-CHEFS-PROXY-DATA']));
+      expect(decrypted).toMatchObject(goodProxyHeaderInfo);
+      expect(Math.abs(Date.now() - decrypted.issuedAt)).toBeLessThan(60000);
     });
     it('should find formId and versionId when given submissionId', async () => {
       const submissionPayload = { submissionId: '456' };
@@ -175,8 +181,28 @@ describe('Proxy Service', () => {
 
       const headers = await service.generateProxyHeaders(goodPayload, goodCurrentUser, token);
       const decrypted = await service.readProxyHeaders(headers);
-      expect(decrypted).toBeTruthy();
-      expect(goodProxyHeaderInfo).toMatchObject(decrypted);
+      expect(decrypted).toMatchObject(goodProxyHeaderInfo);
+      expect(decrypted.issuedAt).toEqual(expect.any(Number));
+    });
+
+    it('should return header data issued within a day', async () => {
+      const data = encryptionService.encryptProxy({ ...goodProxyHeaderInfo, issuedAt: Date.now() - DAY_MS + 60000 });
+      await expect(service.readProxyHeaders({ 'X-CHEFS-PROXY-DATA': data })).resolves.toMatchObject(goodProxyHeaderInfo);
+    });
+
+    it('should throw error when header data has no issue time', async () => {
+      const data = encryptionService.encryptProxy(goodProxyHeaderInfo);
+      await expect(service.readProxyHeaders({ 'X-CHEFS-PROXY-DATA': data })).rejects.toThrow('X-CHEFS-PROXY-DATA has expired.');
+    });
+
+    it('should throw error when the issue time is not a number', async () => {
+      const data = encryptionService.encryptProxy({ ...goodProxyHeaderInfo, issuedAt: String(Date.now()) });
+      await expect(service.readProxyHeaders({ 'X-CHEFS-PROXY-DATA': data })).rejects.toThrow('X-CHEFS-PROXY-DATA has expired.');
+    });
+
+    it('should throw error when header data is older than a day', async () => {
+      const data = encryptionService.encryptProxy({ ...goodProxyHeaderInfo, issuedAt: Date.now() - DAY_MS - 60000 });
+      await expect(service.readProxyHeaders({ 'X-CHEFS-PROXY-DATA': data })).rejects.toThrow('X-CHEFS-PROXY-DATA has expired.');
     });
   });
   describe('getExternalAPI', () => {
@@ -189,6 +215,7 @@ describe('Proxy Service', () => {
       ExternalAPI.query = jest.fn().mockReturnThis();
       ExternalAPI.where = jest.fn().mockReturnThis();
       ExternalAPI.modify = jest.fn().mockReturnThis();
+      ExternalAPI.whereIn = jest.fn().mockReturnThis();
       ExternalAPI.first = jest.fn().mockReturnThis();
       ExternalAPI.throwIfNotFound = jest.fn().mockReturnThis();
       ExternalAPI.then = jest.fn((done) => {
@@ -214,6 +241,12 @@ describe('Proxy Service', () => {
       await expect(service.getExternalAPI(headers, undefined)).rejects.toThrow();
     });
 
+    it('should throw error when the proxy header info has no form', async () => {
+      const headers = { 'X-CHEFS-EXTERNAL-API-NAME': 'testapi' };
+      await expect(service.getExternalAPI(headers, { ...goodProxyHeaderInfo, formId: undefined })).rejects.toThrow('X-CHEFS-PROXY-DATA has no form.');
+      expect(ExternalAPI.query).not.toHaveBeenCalled();
+    });
+
     it('should throw error if api name not found', async () => {
       // set the external api name...
       const headers = { 'X-CHEFS-EXTERNAL-API-NAME': 'notfound' };
@@ -227,6 +260,8 @@ describe('Proxy Service', () => {
       returnValue = {}; //pretend this is an actual ExternalAPI record/object
       const result = await service.getExternalAPI(headers, goodProxyHeaderInfo);
       await expect(result).toBe(returnValue);
+      expect(ExternalAPI.modify).toBeCalledWith('findByFormIdAndName', goodProxyHeaderInfo.formId, 'testapi');
+      expect(ExternalAPI.whereIn).toBeCalledWith('formId', expect.anything());
     });
   });
   describe('createExternalAPIUrl', () => {

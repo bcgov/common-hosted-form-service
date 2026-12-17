@@ -3,6 +3,12 @@ import { ApiRoutes } from '~/utils/constants';
 
 export const SUBMISSION_ACCESS_TOKEN_STORAGE_PREFIX = 'submissionAccessToken:';
 
+// Session storage key and response field of the proxy header.
+export const PROXY_DATA_HEADER = 'X-CHEFS-PROXY-DATA';
+
+// How often an open form fetches new proxy headers.
+export const PROXY_HEADERS_REFRESH_MS = 60 * 60 * 1000;
+
 export function getValidSubmissionAccessToken(submissionId) {
   if (!submissionId) return null;
   const token = sessionStorage.getItem(
@@ -762,7 +768,9 @@ export default {
    * @returns {Promise} An axios response
    */
   getProxyHeaders(data) {
-    return appAxios().post(`${ApiRoutes.PROXY}/headers`, data);
+    const token = getValidSubmissionAccessToken(data?.submissionId);
+    const headers = token ? { 'X-Submission-Token': token } : {};
+    return appAxios().post(`${ApiRoutes.PROXY}/headers`, data, { headers });
   },
 
   /**

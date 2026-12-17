@@ -42,6 +42,22 @@ describe('model modifiers', () => {
   });
 });
 
+describe('ExternalAPI.findByFormIdAndName', () => {
+  const { ExternalAPI } = models;
+
+  it('filters on both columns', () => {
+    const { sql, bindings } = toSql(ExternalAPI, 'findByFormIdAndName', 'f', 'n');
+    expect(sql).toBe('select "external_api".* from "external_api" where "name" = ? and "formId" = ?');
+    expect(bindings).toEqual(['n', 'f']);
+  });
+
+  it('matches a missing value as null', () => {
+    const { sql, bindings } = toSql(ExternalAPI, 'findByFormIdAndName', undefined, 'n');
+    expect(sql).toBe('select "external_api".* from "external_api" where "name" = ? and "formId" is null');
+    expect(bindings).toEqual(['n']);
+  });
+});
+
 describe('SubmissionMetadata.orderDefault', () => {
   const { SubmissionMetadata } = models;
   const orderBy = (column, order) => toSql(SubmissionMetadata, 'orderDefault', true, { sortBy: { column, order } });

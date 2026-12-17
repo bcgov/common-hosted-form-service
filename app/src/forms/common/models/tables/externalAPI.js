@@ -35,10 +35,9 @@ class ExternalAPI extends Timestamps(Model) {
           query.where('id', id).where('formId', formId);
         }
       },
+      // Finds a row by form and name.
       findByFormIdAndName(query, formId, name) {
-        if (name !== undefined && formId !== undefined) {
-          query.where('name', name).where('formId', formId);
-        }
+        query.where('name', name ?? null).where('formId', formId ?? null);
       },
     };
   }

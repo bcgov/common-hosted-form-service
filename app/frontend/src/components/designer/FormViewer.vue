@@ -28,6 +28,10 @@ import { tryDrain } from '~/offline/offlineQueueManager';
 import { useOnlineStatus } from '~/offline/useOnlineStatus';
 import templateExtensions from '~/plugins/templateExtensions';
 import { fileService, formService, rbacService } from '~/services';
+import {
+  PROXY_DATA_HEADER,
+  PROXY_HEADERS_REFRESH_MS,
+} from '~/services/formService';
 import { useAppStore } from '~/store/app';
 import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
@@ -255,6 +259,13 @@ watch(locale, () => {
   reRenderFormIo.value += 1;
 });
 
+watch(online, (isOnline) => {
+  if (isOnline) setProxyHeaders();
+});
+
+let proxyHeadersTimer;
+let isUnmounted = false;
+
 // Disable FormIO's submit button while editing an offline entry (banner Save
 // takes over). Clone first: schema is cached by reference in the form store.
 function disableSubmitButtons(components) {
@@ -278,7 +289,9 @@ const renderedSchema = computed(() => {
 
 onMounted(async () => {
   // load up headers for any External API calls
-  // from components.
+  // from components, and fetch them again while the form is open.
+  sessionStorage.removeItem(PROXY_DATA_HEADER);
+  proxyHeadersTimer = setInterval(setProxyHeaders, PROXY_HEADERS_REFRESH_MS);
   await setProxyHeaders();
   const editOfflineId = route?.query?.editOffline;
   if (editOfflineId) {
@@ -306,6 +319,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
+  clearInterval(proxyHeadersTimer);
   window.removeEventListener('beforeunload', beforeWindowUnload);
   clearTimeout(downloadTimeout.value);
   resolveVerification(false);
@@ -467,11 +482,10 @@ async function setProxyHeaders() {
       versionId: properties.versionId,
       submissionId: properties.submissionId,
     });
+    // A response that arrives after unmount belongs to a form no longer shown.
+    if (isUnmounted) return;
     // error checking for response
-    sessionStorage.setItem(
-      'X-CHEFS-PROXY-DATA',
-      response.data['X-CHEFS-PROXY-DATA']
-    );
+    sessionStorage.setItem(PROXY_DATA_HEADER, response.data[PROXY_DATA_HEADER]);
   } catch (error) {
     // need error handling
   }

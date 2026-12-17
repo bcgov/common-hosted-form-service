@@ -704,6 +704,36 @@ describe('Form Service', () => {
     });
   });
 
+  describe('getProxyHeaders', () => {
+    const submissionId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const endpoint = `${ApiRoutes.PROXY}/headers`;
+
+    afterEach(() => {
+      sessionStorage.clear();
+    });
+
+    it('sends the stored submission token for the submission', async () => {
+      const token = `${submissionId}.${Date.now() + 60_000}.${'a'.repeat(64)}`;
+      sessionStorage.setItem(SUBMISSION_ACCESS_TOKEN_STORAGE_PREFIX + submissionId, token);
+      mockAxios.onPost(endpoint).reply(200);
+
+      await formService.getProxyHeaders({ formId: zeroUuid, submissionId });
+
+      expect(mockAxios.history.post).toHaveLength(1);
+      expect(JSON.parse(mockAxios.history.post[0].data)).toEqual({ formId: zeroUuid, submissionId });
+      expect(mockAxios.history.post[0].headers['X-Submission-Token']).toBe(token);
+    });
+
+    it('sends no submission token when none is stored', async () => {
+      mockAxios.onPost(endpoint).reply(200);
+
+      await formService.getProxyHeaders({ formId: zeroUuid, submissionId });
+
+      expect(mockAxios.history.post).toHaveLength(1);
+      expect(mockAxios.history.post[0].headers['X-Submission-Token']).toBeUndefined();
+    });
+  });
+
   describe('getValidSubmissionAccessToken', () => {
     const submissionId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
     const key = SUBMISSION_ACCESS_TOKEN_STORAGE_PREFIX + submissionId;

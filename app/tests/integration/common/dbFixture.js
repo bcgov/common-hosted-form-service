@@ -9,8 +9,8 @@ const knexfile = require('../../../knexfile');
 // tests/integration/forms/file/fileRead.spec.js for how to run them.
 //
 // Specs write rows, so connect() refuses a non-local database host unless
-// CHEFS_IT_ALLOW_DB=true is set. Rows hang off forms whose createdBy starts
-// with a spec's prefix, and removeRows() deletes them.
+// CHEFS_IT_ALLOW_DB=true is set. Rows hang off forms and users whose
+// createdBy starts with a spec's prefix, and removeRows() deletes them.
 //
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
@@ -64,13 +64,43 @@ const insertSubmission = async (knex, tag, versionId, { data = {}, ...columns } 
   return id;
 };
 
-// Deletes the rows of every form whose createdBy starts with `prefix`. Each
-// step runs even if an earlier one fails, and the failures are reported
-// together.
+// Verified token payloads, shaped for the real token maps.
+const TOKEN_PAYLOADS = {
+  idir: (user) => ({ identity_provider: 'idir', idir_user_guid: user.guid, idir_username: user.username, name: user.username, email: user.email }),
+  'bceid-basic': (user) => ({ identity_provider: 'bceidbasic', bceid_user_guid: user.guid, bceid_username: user.username, name: user.username, email: user.email }),
+};
+
+/**
+ * Inserts a user who signs in with the given identity provider.
+ *
+ * @returns {Promise<object>} the user, with `usernameIdp` and the `payload` of a verified token.
+ */
+const insertUser = async (knex, tag, key, idpCode = 'idir') => {
+  const guid = uuid.v4();
+  const user = { id: uuid.v4(), guid, idpCode, username: `${tag}-${key}`, email: `${tag}-${key}@example.com` };
+
+  await knex('user').insert({
+    id: user.id,
+    idpUserId: guid,
+    keycloakId: guid,
+    username: user.username,
+    fullName: key,
+    email: user.email,
+    idpCode,
+    createdBy: tag,
+  });
+
+  return { ...user, usernameIdp: `${user.username}@${idpCode}`, payload: TOKEN_PAYLOADS[idpCode](user) };
+};
+
+// Deletes the rows of every form and user whose createdBy starts with
+// `prefix`. Each step runs even if an earlier one fails, and the failures are
+// reported together.
 const removeRows = async (knex, prefix) => {
   const formIds = (await knex('form').select('id').where('createdBy', 'like', `${prefix}%`)).map((r) => r.id);
   const versionIds = (await knex('form_version').select('id').whereIn('formId', formIds)).map((r) => r.id);
   const submissionIds = (await knex('form_submission').select('id').whereIn('formVersionId', versionIds)).map((r) => r.id);
+  const userIds = (await knex('user').select('id').where('createdBy', 'like', `${prefix}%`)).map((r) => r.id);
 
   const steps = [
     () => knex('form_submission_status').whereIn('submissionId', submissionIds).del(),
@@ -80,10 +110,13 @@ const removeRows = async (knex, prefix) => {
     () => knex('form_document_generation').whereIn('formId', formIds).del(),
     () => knex('feature_flag_form').whereIn('formId', formIds).del(),
     () => knex('document_template').whereIn('formId', formIds).del(),
+    () => knex('external_api').whereIn('formId', formIds).del(),
     () => knex('form_role_user').whereIn('formId', formIds).del(),
     () => knex('form_identity_provider').whereIn('formId', formIds).del(),
     () => knex('form_version').whereIn('formId', formIds).del(),
     () => knex('form').whereIn('id', formIds).del(),
+    () => knex('user_login_history').whereIn('userId', userIds).del(),
+    () => knex('user').whereIn('id', userIds).del(),
   ];
 
   const errors = [];
@@ -100,4 +133,4 @@ const removeRows = async (knex, prefix) => {
   }
 };
 
-module.exports = { connect, newTag, insertForm, insertSubmission, removeRows };
+module.exports = { connect, newTag, insertForm, insertSubmission, insertUser, removeRows };

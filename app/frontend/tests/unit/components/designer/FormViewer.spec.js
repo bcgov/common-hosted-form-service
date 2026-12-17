@@ -3,17 +3,19 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { flushPromises, shallowMount } from '@vue/test-utils';
-import { beforeEach, expect, vi } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { useRoute, useRouter } from 'vue-router';
 import { nextTick, ref } from 'vue';
 
 import FormViewer from '~/components/designer/FormViewer.vue';
 import templateExtensions from '~/plugins/templateExtensions';
 import { fileService, formService, rbacService } from '~/services';
+import { PROXY_HEADERS_REFRESH_MS } from '~/services/formService';
 import {
   offlineQueue as mockOfflineQueue,
   QueueStatus as MockQueueStatus,
 } from '~/offline/queue';
+import { useOnlineStatus } from '~/offline/useOnlineStatus';
 import { useAppStore } from '~/store/app';
 import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
@@ -567,6 +569,10 @@ describe('FormViewer.vue', () => {
   });
 
   describe('setProxyHeaders', () => {
+    afterEach(() => {
+      sessionStorage.removeItem('X-CHEFS-PROXY-DATA');
+    });
+
     it('sets sessionStorage item X-CHEFS-PROXY-DATA on successful call', async () => {
       const sessionStorageSetItemSpy = vi.spyOn(
         globalThis.sessionStorage,
@@ -651,6 +657,164 @@ describe('FormViewer.vue', () => {
       await expect(wrapper.vm.setProxyHeaders()).resolves.not.toThrow();
 
       expect(getProxyHeadersSpy).toBeCalledTimes(1);
+    });
+
+    it('removes the stored X-CHEFS-PROXY-DATA when mounted', async () => {
+      sessionStorage.setItem('X-CHEFS-PROXY-DATA', 'old-proxy-data');
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockReturnValueOnce(new Promise(() => {}));
+
+      const wrapper = shallowMount(FormViewer, {
+        props: {
+          formId: formId,
+          displayTitle: true,
+        },
+        global: {
+          provide: {
+            setWideLayout: vi.fn(),
+          },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBeNull();
+      wrapper.unmount();
+    });
+
+    it('keeps the stored X-CHEFS-PROXY-DATA when a later call fails', async () => {
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockResolvedValueOnce({
+        data: { 'X-CHEFS-PROXY-DATA': 'proxy-data-value' },
+      });
+
+      const wrapper = shallowMount(FormViewer, {
+        props: {
+          formId: formId,
+          displayTitle: true,
+        },
+        global: {
+          provide: {
+            setWideLayout: vi.fn(),
+          },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      await flushPromises();
+      getProxyHeadersSpy.mockRejectedValueOnce(new Error('Proxy headers error'));
+
+      await wrapper.vm.setProxyHeaders();
+
+      expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBe(
+        'proxy-data-value'
+      );
+      wrapper.unmount();
+    });
+
+    it('ignores a getProxyHeaders response that arrives after unmount', async () => {
+      const wrapper = shallowMount(FormViewer, {
+        props: {
+          formId: formId,
+          displayTitle: true,
+        },
+        global: {
+          provide: {
+            setWideLayout: vi.fn(),
+          },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      await flushPromises();
+      let resolveLate;
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveLate = resolve;
+        })
+      );
+
+      const late = wrapper.vm.setProxyHeaders();
+      wrapper.unmount();
+      sessionStorage.setItem('X-CHEFS-PROXY-DATA', 'next-form-data');
+      resolveLate({ data: { 'X-CHEFS-PROXY-DATA': 'old-form-data' } });
+      await late;
+
+      expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBe(
+        'next-form-data'
+      );
+    });
+
+    it('calls getProxyHeaders again on an interval until unmounted', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const wrapper = shallowMount(FormViewer, {
+          props: {
+            formId: formId,
+            displayTitle: true,
+          },
+          global: {
+            provide: {
+              setWideLayout: vi.fn(),
+            },
+            plugins: [pinia],
+            stubs: STUBS,
+          },
+        });
+
+        await flushPromises();
+        getProxyHeadersSpy.mockClear();
+
+        vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+        await flushPromises();
+        expect(getProxyHeadersSpy).toBeCalledTimes(1);
+
+        wrapper.unmount();
+        vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+        await flushPromises();
+        expect(getProxyHeadersSpy).toBeCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('calls getProxyHeaders again when the connection returns', async () => {
+      const { online } = useOnlineStatus();
+      const ownFormId = 'online-test-form';
+      const ownCalls = () =>
+        getProxyHeadersSpy.mock.calls.filter(([data]) => data?.formId === ownFormId);
+      const wrapper = shallowMount(FormViewer, {
+        props: {
+          formId: ownFormId,
+          displayTitle: true,
+        },
+        global: {
+          provide: {
+            setWideLayout: vi.fn(),
+          },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      await flushPromises();
+      getProxyHeadersSpy.mockClear();
+
+      try {
+        online.value = false;
+        await nextTick();
+        expect(ownCalls()).toHaveLength(0);
+
+        online.value = true;
+        await flushPromises();
+        expect(ownCalls()).toHaveLength(1);
+      } finally {
+        online.value = true;
+        wrapper.unmount();
+      }
     });
   });
 
