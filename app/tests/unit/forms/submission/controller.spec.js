@@ -210,6 +210,7 @@ describe('template rendering', () => {
     const validRequest = {
       body: {
         ...validCdogsTemplate,
+        other: 'x',
       },
       params: {
         formSubmissionId: validSubmission.submission.id,
@@ -282,6 +283,7 @@ describe('template rendering', () => {
     const validRequest = {
       body: {
         ...validCdogsTemplate,
+        other: 'x',
       },
       params: {
         formSubmissionId: validSubmission.submission.submissionId,

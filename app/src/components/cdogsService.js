@@ -1,5 +1,6 @@
 const config = require('config');
 const AxiosService = require('./axiosService');
+const { renderBody } = require('./cdogsRequest');
 const errorToProblem = require('./errorToProblem');
 const log = require('./log')(module.filename);
 
@@ -22,7 +23,7 @@ class CdogsService extends AxiosService {
       const url = `${this.getBaseUrl()}/template/render`;
       log.debug(`POST to ${url}`, { function: 'templateUploadAndRender' });
 
-      const { data, headers, status } = await this.axios.post(url, body, {
+      const { data, headers, status } = await this.axios.post(url, renderBody(body), {
         responseType: 'arraybuffer', // Needed for binaries unless you want pain
       });
 

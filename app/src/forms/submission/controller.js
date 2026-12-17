@@ -197,7 +197,6 @@ module.exports = {
       const fileExtension = template.filename.substring(template.filename.lastIndexOf('.') + 1);
       const convertTo = req.query.convertTo || 'pdf';
       const templateBody = {
-        ...req.body,
         data: chefsTemplate(submission),
         options: {
           convertTo: convertTo,
@@ -246,7 +245,8 @@ module.exports = {
       const submission = await service.read(req.params.formSubmissionId);
 
       const templateBody = {
-        ...req.body,
+        options: req.body?.options,
+        template: req.body?.template,
         data: chefsTemplate(submission),
       };
 
