@@ -1,7 +1,7 @@
 const Problem = require('api-problem');
 const { ref, UniqueViolationError } = require('objection');
 const uuid = require('uuid');
-const { EmailTypes, ScheduleType, TenantRoles } = require('../common/constants');
+const { EmailTypes, FORM_NOT_PUBLISHED, ScheduleType, TenantRoles } = require('../common/constants');
 const eventService = require('../event/eventService');
 const authService = require('../auth/service');
 const turnstileAllowance = require('./turnstile/allowanceService');
@@ -856,6 +856,23 @@ const service = {
     }
   },
 
+  /**
+   * @function isPublished
+   * Whether any version of the form is published.
+   * @param {string} formId The form id
+   * @returns {Promise<boolean>} true if the form has a published version
+   */
+  isPublished: async (formId) => {
+    const version = await FormVersion.query().select('id').modify('filterFormId', formId).modify('onlyPublished').first();
+    return !!version;
+  },
+
+  _requirePublished: async (formId) => {
+    if (!(await service.isPublished(formId))) {
+      throw new Problem(403, { detail: FORM_NOT_PUBLISHED });
+    }
+  },
+
   readVersion: (formVersionId) => {
     return FormVersion.query().findById(formVersionId).throwIfNotFound();
   },
@@ -1001,8 +1018,9 @@ const service = {
       // (Dedup-Key present on an offline-enabled form). See _resolveQueuedAt.
       const queuedAt = service._resolveQueuedAt(data.queuedAt, dedupKey, form);
 
-      // Skip schedule check on replays: they were on-time at queuedAt.
+      // Skip published and schedule checks on replays: the form was open at queuedAt.
       if (!queuedAt) {
+        await service._requirePublished(formVersion.formId);
         validateSubmissionSchedule(form.schedule);
       }
 
@@ -1121,6 +1139,9 @@ const service = {
       if (!enableSubmitterDraft) throw new Problem(401, `This form is not allowed to save draft.`);
 
       if (!allowSubmitterToUploadFile) throw new Problem(401, `This form is not allowed for multi draft upload.`);
+
+      await service._requirePublished(formVersion.formId);
+
       // Ensure we only record the user if the form is not public facing
       const isPublicForm = identityProviders.some((idp) => idp.code === 'public');
 

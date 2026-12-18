@@ -39,7 +39,7 @@ const service = {
         .withGraphFetched('identityProviders(orderDefault)')
         .throwIfNotFound(),
       FormGroup.query().where('formId', meta.formId).select('groupId'),
-    ]).then((data) => {
+    ]).then(async (data) => {
       const form = data[2];
       // Process schedule status same way readPublishedForm does
       if (form.schedule) {
@@ -52,8 +52,25 @@ const service = {
         submission: data[0],
         version: data[1],
         form: form,
+        unpublishedDraft: await service._isUnpublishedDraft(data[0], meta.formId),
       };
     });
+  },
+
+  /**
+   * Whether the submission is a never-submitted draft on a form that has no
+   * published version, and so can no longer be opened or submitted. A submission
+   * being revised is also stored as a draft, but it has a status history and
+   * stays editable.
+   *
+   * @param {object} submission the submission record.
+   * @param {string} formId the form the submission is for.
+   * @returns {Promise<boolean>} true if the draft is closed.
+   */
+  _isUnpublishedDraft: async (submission, formId) => {
+    if (!submission.draft || (await formService.isPublished(formId))) return false;
+    const status = await FormSubmissionStatus.query().modify('filterSubmissionId', submission.id).first();
+    return !status;
   },
 
   // -------------------------------------------------------------------------------------------------------
