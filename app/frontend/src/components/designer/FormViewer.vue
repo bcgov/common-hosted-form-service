@@ -386,6 +386,11 @@ async function getFormData() {
   try {
     loadingSubmission.value = true;
     const response = await formService.getSubmission(properties.submissionId);
+    // A draft can't be opened by its submitter once the form is unpublished.
+    if (response?.data?.unpublishedDraft) {
+      showFormUnavailable();
+      return;
+    }
     submissionRecord.value = Object.assign({}, response.data.submission);
     submission.value = submissionRecord.value.submission;
     showModal.value =
@@ -541,19 +546,23 @@ async function loadFormByDraft() {
   formSchema.value = response.data.schema;
 }
 
+function showFormUnavailable() {
+  router.push({
+    name: 'Alert',
+    query: {
+      text: t('trans.formViewer.alertRouteMsg'),
+      type: 'info',
+    },
+  });
+}
+
 async function loadPublishedForm() {
   const response = await withTurnstileVerification(
     () => formService.readPublished(properties.formId),
     { onLoad: true }
   );
   if (!response?.data?.versions?.[0]) {
-    router.push({
-      name: 'Alert',
-      query: {
-        text: t('trans.formViewer.alertRouteMsg'),
-        type: 'info',
-      },
-    });
+    showFormUnavailable();
     return;
   }
   form.value = response.data;

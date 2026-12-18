@@ -113,6 +113,7 @@ module.exports = Object.freeze({
     VIEWS_FORM_VIEW: 'views_form_view',
     VIEWS_USER_SUBMISSIONS: 'views_user_submissions',
   },
+  FORM_NOT_PUBLISHED: 'This form is not published, and it is not available for submissions.',
   ExternalAPIStatuses: {
     SUBMITTED: 'SUBMITTED',
     PENDING: 'PENDING',

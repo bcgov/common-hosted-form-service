@@ -1,5 +1,5 @@
 const updateService = require('../../../../src/forms/submission/updateService');
-const { Statuses } = require('../../../../src/forms/common/constants');
+const { FORM_NOT_PUBLISHED, Statuses } = require('../../../../src/forms/common/constants');
 const featureService = require('../../../../src/forms/feature/service');
 
 jest.mock('../../../../src/forms/common/models', () => ({
@@ -432,6 +432,24 @@ describe('updateService', () => {
       expect(submissionService.read).toHaveBeenCalledWith(1);
       expect(validateFormSubmissionSchedule).toHaveBeenCalledWith(formData);
       expect(updateService._handleStatusChange).toHaveBeenCalled();
+    });
+
+    it.each([true, false])('rejects an update (draft: %s) to a draft whose form is unpublished', async (draft) => {
+      expect.assertions(3);
+      updateService._isRestoring = jest.fn().mockReturnValue(false);
+      updateService._getStatuses = jest.fn().mockResolvedValue([]);
+      updateService._shouldBlockDraftUpdate = jest.fn().mockReturnValue(false);
+      updateService._handleStatusChange = jest.fn();
+      updateService._patchSubmission = jest.fn();
+      submissionService.read = jest.fn().mockResolvedValue({ submission: { draft: true }, form: {}, unpublishedDraft: true });
+
+      await expect(updateService.update(submissionService, 1, { draft }, { usernameIdp: 'user' }, null, trx)).rejects.toMatchObject({
+        status: 403,
+        detail: FORM_NOT_PUBLISHED,
+      });
+
+      expect(updateService._handleStatusChange).not.toHaveBeenCalled();
+      expect(updateService._patchSubmission).not.toHaveBeenCalled();
     });
 
     it('does not validate schedule when updating draft', async () => {
