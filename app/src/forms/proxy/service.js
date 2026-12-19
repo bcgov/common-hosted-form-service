@@ -4,6 +4,7 @@ const { encryptionService } = require('../../components/encryptionService');
 const jwtService = require('../../components/jwtService');
 const ProxyServiceError = require('./error');
 const { ExternalAPI, Form, SubmissionMetadata } = require('../../forms/common/models');
+const { isUrlWithin } = require('../../forms/common/utils');
 const formMetadataService = require('../../forms/form/formMetadata/service');
 
 const headerValue = (headers, key) => {
@@ -111,7 +112,12 @@ const service = {
     //check incoming request headers for path to add to the endpoint url
     const path = headerValue(headers, 'X-CHEFS-EXTERNAL-API-PATH');
     if (path) {
-      return `${trimTrailingSlashes(endpointUrl)}/${trimLeadingSlashes(path)}`;
+      const baseUrl = trimTrailingSlashes(endpointUrl);
+      const url = `${baseUrl}/${trimLeadingSlashes(path)}`;
+      if (!isUrlWithin(baseUrl, url)) {
+        throw new ProxyServiceError('X-CHEFS-EXTERNAL-API-PATH is not within the External API endpoint url.');
+      }
+      return url;
     }
     return endpointUrl;
   },

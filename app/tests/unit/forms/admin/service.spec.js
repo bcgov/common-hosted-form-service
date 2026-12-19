@@ -145,34 +145,81 @@ describe('Admin service', () => {
     expect(MockModel.query).toBeCalledTimes(1);
   });
 
-  it('updateExternalAPI should patch and fetch', async () => {
-    service._approveMany = jest.fn().mockResolvedValueOnce();
-    await service.updateExternalAPI('id', { code: 'APPROVED', allowSendUserToken: true });
-    expect(MockModel.query).toBeCalledTimes(3);
-    expect(MockModel.patchAndFetchById).toBeCalledTimes(1);
-    expect(MockModel.patchAndFetchById).toBeCalledWith('id', {
-      updatedBy: 'ADMIN',
-      code: 'APPROVED',
-      allowSendUserToken: true,
-    });
-    expect(service._approveMany).toBeCalledWith('id', { code: 'APPROVED', allowSendUserToken: true }, expect.anything());
-  });
+  describe('updateExternalAPI', () => {
+    const existing = { id: 'id', formId: 'formId', endpointUrl: 'https://api.example.com/items', code: 'SUBMITTED' };
+    const approval = { code: 'APPROVED', allowSendUserToken: true, endpointUrl: existing.endpointUrl };
 
-  it('updateExternalAPI should patch and fetch and update user token fields', async () => {
-    service._approveMany = jest.fn().mockResolvedValueOnce();
-    await service.updateExternalAPI('id', { code: 'APPROVED', allowSendUserToken: false });
-    expect(MockModel.query).toBeCalledTimes(3);
-    expect(MockModel.patchAndFetchById).toBeCalledTimes(1);
-    // should also update user token fields...
-    expect(MockModel.patchAndFetchById).toBeCalledWith('id', {
-      updatedBy: 'ADMIN',
-      code: 'APPROVED',
-      allowSendUserToken: false,
-      sendUserToken: false,
-      userTokenHeader: null,
-      userTokenBearer: false,
+    beforeEach(() => {
+      jest.spyOn(service, '_approveMany').mockResolvedValue();
+      MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce(existing);
     });
-    expect(service._approveMany).toBeCalledWith('id', { code: 'APPROVED', allowSendUserToken: false }, expect.anything());
+
+    it('should patch and fetch', async () => {
+      await service.updateExternalAPI('id', approval);
+
+      expect(MockModel.forUpdate).toBeCalledTimes(1);
+      expect(MockModel.patchAndFetchById).toBeCalledTimes(1);
+      expect(MockModel.patchAndFetchById).toBeCalledWith('id', { updatedBy: 'ADMIN', code: 'APPROVED', allowSendUserToken: true });
+      expect(service._approveMany).toBeCalledWith(existing, expect.anything());
+      expect(MockTransaction.commit).toBeCalledTimes(1);
+    });
+
+    it('should patch and fetch and update user token fields', async () => {
+      await service.updateExternalAPI('id', { ...approval, allowSendUserToken: false });
+
+      expect(MockModel.patchAndFetchById).toBeCalledTimes(1);
+      // should also update user token fields...
+      expect(MockModel.patchAndFetchById).toBeCalledWith('id', {
+        updatedBy: 'ADMIN',
+        code: 'APPROVED',
+        allowSendUserToken: false,
+        sendUserToken: false,
+        userTokenHeader: null,
+        userTokenBearer: false,
+      });
+    });
+
+    it('sets another status without a url', async () => {
+      await service.updateExternalAPI('id', { code: 'DENIED', allowSendUserToken: false });
+
+      expect(MockModel.patchAndFetchById).toBeCalledWith('id', expect.objectContaining({ code: 'DENIED' }));
+      expect(service._approveMany).not.toBeCalled();
+    });
+
+    it('checks the url of an approved record when no status is sent', async () => {
+      MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...existing, code: 'APPROVED' });
+
+      await expect(service.updateExternalAPI('id', { allowSendUserToken: true })).rejects.toMatchObject({ status: 409 });
+
+      expect(MockModel.patchAndFetchById).not.toBeCalled();
+    });
+
+    it('rolls back when the record is not found', async () => {
+      MockModel.throwIfNotFound = jest.fn().mockRejectedValueOnce(new Error('Not Found'));
+
+      await expect(service.updateExternalAPI('id', approval)).rejects.toThrow('Not Found');
+
+      expect(MockTransaction.rollback).toBeCalledTimes(1);
+      expect(MockTransaction.commit).not.toBeCalled();
+    });
+
+    it('rolls back when the other records are not approved', async () => {
+      service._approveMany.mockRejectedValue(new Error('SQL Error'));
+
+      await expect(service.updateExternalAPI('id', approval)).rejects.toThrow('SQL Error');
+
+      expect(MockTransaction.rollback).toBeCalledTimes(1);
+      expect(MockTransaction.commit).not.toBeCalled();
+    });
+
+    it.each(['https://api.example.com/other', undefined])('refuses an approval for the url %p', async (endpointUrl) => {
+      await expect(service.updateExternalAPI('id', { ...approval, endpointUrl })).rejects.toMatchObject({ status: 409 });
+
+      expect(MockModel.patchAndFetchById).not.toBeCalled();
+      expect(service._approveMany).not.toBeCalled();
+      expect(MockTransaction.rollback).toBeCalledTimes(1);
+      expect(MockTransaction.commit).not.toBeCalled();
+    });
   });
 
   it('getExternalAPIStatusCodes should fetch data', async () => {

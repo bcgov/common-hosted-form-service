@@ -3,6 +3,7 @@ const { MockModel, MockTransaction } = require('../../../common/dbHelper');
 const uuid = require('uuid');
 
 const { encryptionService, ENCRYPTION_ALGORITHMS } = require('../../../../src/components/encryptionService');
+const ProxyServiceError = require('../../../../src/forms/proxy/error');
 const service = require('../../../../src/forms/proxy/service');
 const { ExternalAPI } = require('../../../../src/forms/common/models');
 
@@ -297,6 +298,24 @@ describe('Proxy Service', () => {
       const result = service.createExternalAPIUrl(headers, endpointUrl);
       // only one slash between url and path
       await expect(result).toBe('http://external.api/api/v1/testapi');
+    });
+
+    it.each(['items/../people?page=../2', '/items?name=a%2Fb', '/items/'])('appends the path %p', (path) => {
+      const result = service.createExternalAPIUrl({ 'X-CHEFS-EXTERNAL-API-PATH': path }, 'https://external.api/v1');
+      expect(new URL(result).href.startsWith('https://external.api/v1/')).toBe(true);
+    });
+
+    it.each(['https://external.api/v1/', 'https://external.api/v1//'])('appends the path to %s', (endpointUrl) => {
+      expect(service.createExternalAPIUrl({ 'X-CHEFS-EXTERNAL-API-PATH': 'items' }, endpointUrl)).toBe('https://external.api/v1/items');
+    });
+
+    it('appends the path to an endpointUrl with a query', () => {
+      const result = service.createExternalAPIUrl({ 'X-CHEFS-EXTERNAL-API-PATH': '2' }, 'https://external.api/v1?page=');
+      expect(result).toBe('https://external.api/v1?page=/2');
+    });
+
+    it.each(['../v2', 'items/../../v2', '%2e%2e/v2', '..%2fv2', '..\\v2'])('refuses the path %p', (path) => {
+      expect(() => service.createExternalAPIUrl({ 'X-CHEFS-EXTERNAL-API-PATH': path }, 'https://external.api/v1')).toThrow(ProxyServiceError);
     });
   });
   describe('createExternalAPIHeaders', () => {

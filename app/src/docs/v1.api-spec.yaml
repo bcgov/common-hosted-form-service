@@ -4588,6 +4588,9 @@ paths:
           required: true
         - in: header
           name: X-CHEFS-EXTERNAL-API-PATH
+          description: >-
+            Added to the endpoint URL. The result must be the endpoint URL or a
+            path below it.
           schema:
             type: string
             example: /path/to/api?qs=val
@@ -4753,6 +4756,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4970,7 +4975,9 @@ components:
         endpointUrl:
           type: string
           format: url
-          description: Endpoint URL of the External API - the api to call.
+          description: >-
+            Endpoint URL of the External API - the api to call. An approval must
+            send the saved value.
           example: https://bcreg.com/v1/lookup
         code:
           type: string

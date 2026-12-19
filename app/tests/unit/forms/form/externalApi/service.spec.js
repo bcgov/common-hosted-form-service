@@ -3,6 +3,7 @@ const { MockModel, MockTransaction } = require('../../../../common/dbHelper');
 const uuid = require('uuid');
 
 const { ExternalAPIStatuses } = require('../../../../../src/forms/common/constants');
+const { AdminExternalAPI, Form } = require('../../../../../src/forms/common/models');
 const service = require('../../../../../src/forms/form/externalApi/service');
 const { ENCRYPTION_ALGORITHMS } = require('../../../../../src/components/encryptionService');
 
@@ -141,6 +142,57 @@ describe('validateExternalAPI', () => {
   );
 });
 
+describe('_approveKnownUrl', () => {
+  const record = { id: uuid.v4(), formId: uuid.v4(), endpointUrl: 'https://api.example.com/v1/items', code: ExternalAPIStatuses.SUBMITTED, allowSendUserToken: false };
+  const trx = {};
+  let approvedWhere;
+
+  const setup = ({ approvedUrl = 'https://api.example.com/v1', ministry = 'CITZ', ...columns } = {}) => {
+    MockModel.findById = jest.fn().mockResolvedValueOnce({ ...record, ...columns });
+    jest.spyOn(Form, 'query').mockReturnValue({ findById: jest.fn().mockResolvedValue({ ministry }) });
+    approvedWhere = jest.fn().mockResolvedValue([{ endpointUrl: 'https://other.example.com' }, { endpointUrl: approvedUrl }]);
+    jest.spyOn(AdminExternalAPI, 'query').mockReturnValue({ select: jest.fn().mockReturnValue({ where: approvedWhere }) });
+  };
+
+  afterEach(() => {
+    MockModel.findById = jest.fn().mockReturnThis();
+  });
+
+  it('approves the record when its url is within an approved url of the ministry', async () => {
+    setup();
+
+    await service._approveKnownUrl(record.id, trx);
+
+    expect(approvedWhere).toBeCalledWith({ ministry: 'CITZ', code: ExternalAPIStatuses.APPROVED });
+    expect(MockModel.patch).toBeCalledWith({ code: ExternalAPIStatuses.APPROVED });
+    expect(MockModel.where).toBeCalledWith('id', record.id);
+    expect(Form.query).toBeCalledWith(trx);
+    expect(AdminExternalAPI.query).toBeCalledWith(trx);
+  });
+
+  it.each(['', null, 'citz', 'ABCDEF'])('looks at the records of the form for ministry %p', async (ministry) => {
+    setup({ ministry });
+
+    await service._approveKnownUrl(record.id, trx);
+
+    expect(approvedWhere).toBeCalledWith({ formId: record.formId, code: ExternalAPIStatuses.APPROVED });
+  });
+
+  it.each([
+    ['a url above the approved url', { approvedUrl: 'https://api.example.com/v1/items/1' }],
+    ['a url beside the approved url', { approvedUrl: 'https://api.example.com/v1/item' }],
+    ['a record that can send user tokens', { allowSendUserToken: true }],
+    ['a pending record', { code: ExternalAPIStatuses.PENDING }],
+    ['a denied record', { code: ExternalAPIStatuses.DENIED }],
+  ])('leaves %s', async (_name, columns) => {
+    setup(columns);
+
+    await service._approveKnownUrl(record.id, trx);
+
+    expect(MockModel.patch).not.toBeCalled();
+  });
+});
+
 describe('createExternalAPI', () => {
   const user = { usernameIdp: 'username' };
   let validData = null;
@@ -174,7 +226,7 @@ describe('createExternalAPI', () => {
   });
 
   it('inserts the fields of the request with a server id, form, status and user', async () => {
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
     const formId = uuid.v4();
 
     await service.createExternalAPI(formId, { ...validData, code: ExternalAPIStatuses.APPROVED, allowSendUserToken: true, createdBy: 'someone', updatedBy: 'someone' }, user);
@@ -200,7 +252,7 @@ describe('createExternalAPI', () => {
     const { id } = MockModel.insert.mock.calls[0][0];
     expect(id).not.toBe(validData.id);
     expect(MockModel.findById).toHaveBeenLastCalledWith(id);
-    expect(service._updateAllPreApproved).toBeCalledWith(formId, record, expect.anything());
+    expect(service._approveKnownUrl).toBeCalledWith(id, expect.anything());
   });
 
   it('should raise errors', async () => {
@@ -242,7 +294,7 @@ describe('updateExternalAPI', () => {
   });
 
   it('should update valid data', async () => {
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
     MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
 
     // we do not update (status) code - must stay SUBMITTED
@@ -265,12 +317,12 @@ describe('updateExternalAPI', () => {
       userTokenBearer: validData.userTokenBearer,
       sendUserInfo: validData.sendUserInfo,
     });
-    expect(service._updateAllPreApproved).toBeCalledWith(validData.formId, MockModel.update.mock.calls[0][0], expect.anything());
+    expect(service._approveKnownUrl).toBeCalledWith(validData.id, expect.anything());
     expect(MockModel.findById).toHaveBeenLastCalledWith(validData.id);
   });
 
   it('updates and returns the record and form of the route', async () => {
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
     const { id, formId } = validData;
     MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
 
@@ -289,11 +341,20 @@ describe('updateExternalAPI', () => {
     expect(MockModel.findById).toHaveBeenLastCalledWith(id);
   });
 
+  it.each([true, false])('keeps allowSendUserToken %p', async (allowSendUserToken) => {
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
+    MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData, allowSendUserToken });
+
+    await service.updateExternalAPI(validData.formId, validData.id, { ...validData, allowSendUserToken: !allowSendUserToken }, user);
+
+    expect(MockModel.update).toBeCalledWith(expect.objectContaining({ allowSendUserToken }));
+  });
+
   it.each([
     ['http://external.api/?page=2', ExternalAPIStatuses.APPROVED],
     ['http://external.api/items', ExternalAPIStatuses.SUBMITTED],
   ])('saves an approved record with the url %s as %s', async (endpointUrl, code) => {
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
     MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData, code: ExternalAPIStatuses.APPROVED });
 
     await service.updateExternalAPI(validData.formId, validData.id, { ...validData, endpointUrl }, user);
@@ -309,7 +370,7 @@ describe('updateExternalAPI', () => {
     validData.userTokenBearer = true;
     validData.sendUserInfo = false;
     MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
 
     await service.updateExternalAPI(validData.formId, validData.id, validData, user);
     expect(MockModel.update).toBeCalledTimes(1);
@@ -337,7 +398,7 @@ describe('updateExternalAPI', () => {
     validData.userTokenHeader = 'Authorization';
     validData.userTokenBearer = true;
     MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
-    service._updateAllPreApproved = jest.fn().mockResolvedValueOnce(0);
+    jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
 
     await service.updateExternalAPI(validData.formId, validData.id, validData, user);
     expect(MockModel.update).toBeCalledTimes(1);

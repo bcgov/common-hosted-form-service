@@ -1,5 +1,5 @@
 const config = require('config');
-const { findFileIds, getBaseUrl, hasComponentType, queryUtils, typeUtils } = require('../../../../src/forms/common/utils');
+const { findFileIds, getBaseUrl, hasComponentType, isUrlWithin, queryUtils, typeUtils } = require('../../../../src/forms/common/utils');
 
 describe('hasComponentType', () => {
   const upload = { type: 'simplefile', key: 'upload', input: true };
@@ -73,6 +73,45 @@ describe('findFileIds', () => {
 });
 
 jest.mock('config');
+
+describe('isUrlWithin', () => {
+  it.each([
+    ['https://api.example.com', 'https://api.example.com/items'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/'],
+    ['https://api.example.com/v1/', 'https://api.example.com/v1'],
+    ['https://api.example.com/v1?key=1', 'https://api.example.com/v1/items?page=../2'],
+    ['https://api.example.com/v1', 'https://API.example.com:443/v1/a/../b'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/a..b/..c/100%/a%2fb'],
+    ['http://service.example:8080/a', 'http://service.example:8080/a/b'],
+  ])('%s contains %s', (baseUrl, url) => {
+    expect(isUrlWithin(baseUrl, url)).toBe(true);
+  });
+
+  it.each([
+    ['https://api.example.com/v1', 'https://api.example.com/'],
+    ['https://api.example.com/v1', 'https://api.example.com/v10'],
+    ['https://api.example.com/v1', 'https://api.example.com/V1'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/../v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/%2e%2e/v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/..\\v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/..%2fv2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/a%5c%2E.%5Cv2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/..;/v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/..%3bx/v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/a%2f../v2'],
+    ['https://api.example.com/v1', 'https://api.example.com/v1/a%2f..'],
+    ['https://api.example.com', 'https://api.example.com.other.example/'],
+    ['https://api.example.com', 'https://api.example.com:8443/'],
+    ['https://api.example.com', 'http://api.example.com/'],
+    ['api.example:80/v1', 'other.example:80/v1'],
+    ['https://', 'https://api.example.com'],
+    ['https://api.example.com', 'https://'],
+    [undefined, undefined],
+  ])('%s does not contain %s', (baseUrl, url) => {
+    expect(isUrlWithin(baseUrl, url)).toBe(false);
+  });
+});
 
 describe('getBaseUrl', () => {
   const basePath = '/app';

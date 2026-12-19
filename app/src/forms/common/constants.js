@@ -59,6 +59,8 @@ module.exports = Object.freeze({
   },
   Regex: {
     CONFIRMATION_ID: '^[0-9A-Fa-f]{8}$',
+    // Ministry constants are in the Frontend, they are 2 to 5 Capital chars
+    MINISTRY: '^[A-Z]{2,5}$',
     UUID: '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-4[0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$',
     // From ajv-formats
     EMAIL: "^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\\.)+[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$",

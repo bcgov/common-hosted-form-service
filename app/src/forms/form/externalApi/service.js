@@ -2,14 +2,17 @@ const Problem = require('api-problem');
 
 const _ = require('lodash');
 const uuid = require('uuid');
-const { ExternalAPIStatuses } = require('../../common/constants');
+const { ExternalAPIStatuses, Regex } = require('../../common/constants');
 
 const { ExternalAPI, ExternalAPIStatusCode, Form, AdminExternalAPI } = require('../../common/models');
 
+const { isUrlWithin } = require('../../common/utils');
 const { ENCRYPTION_ALGORITHMS } = require('../../../components/encryptionService');
 
+const MINISTRY = new RegExp(Regex.MINISTRY);
+
 // The fields a request sets. The rest come from the route or the server.
-const REQUEST_FIELDS = ['name', 'endpointUrl', 'sendApiKey', 'apiKeyHeader', 'apiKey', 'allowSendUserToken', 'sendUserToken', 'userTokenHeader', 'userTokenBearer', 'sendUserInfo'];
+const REQUEST_FIELDS = ['name', 'endpointUrl', 'sendApiKey', 'apiKeyHeader', 'apiKey', 'sendUserToken', 'userTokenHeader', 'userTokenBearer', 'sendUserInfo'];
 
 const service = {
   // -----------------------------------------------------------------------------
@@ -71,25 +74,22 @@ const service = {
     }
   },
 
-  _updateAllPreApproved: async (formId, data, trx) => {
-    let result = 0;
-    const form = await Form.query().findById(formId);
-    const delimiter = '?';
-    const baseUrl = data.endpointUrl.split(delimiter)[0];
-    // check if there are matching api endpoints for the same ministry as our form that have been previously approved.
-    const approvedApis = await AdminExternalAPI.query(trx)
-      .where('endpointUrl', 'ilike', `${baseUrl}%`)
-      .andWhere('ministry', form.ministry)
-      .andWhere('code', ExternalAPIStatuses.APPROVED);
-    if (approvedApis && approvedApis.length) {
-      // ok, since we've already approved a matching api endpoint, make sure others on this form are approved too.
-      result = await ExternalAPI.query(trx)
-        .patch({ code: ExternalAPIStatuses.APPROVED })
-        .where('endpointUrl', 'ilike', `${baseUrl}%`)
-        .andWhere('formId', formId)
-        .andWhere('code', ExternalAPIStatuses.SUBMITTED);
+  // Approves a submitted record if an approved record of the same ministry has
+  // its url, or one above it. A form with no ministry uses its own records. A
+  // record that can send user tokens waits for an administrator.
+  _approveKnownUrl: async (externalAPIId, trx) => {
+    const record = await ExternalAPI.query(trx).findById(externalAPIId);
+    if (record.code !== ExternalAPIStatuses.SUBMITTED || record.allowSendUserToken) {
+      return;
     }
-    return result;
+    const { ministry } = await Form.query(trx).findById(record.formId);
+    const scope = MINISTRY.test(ministry) ? { ministry } : { formId: record.formId };
+    const approved = await AdminExternalAPI.query(trx)
+      .select('endpointUrl')
+      .where({ ...scope, code: ExternalAPIStatuses.APPROVED });
+    if (approved.some((api) => isUrlWithin(api.endpointUrl, record.endpointUrl))) {
+      await ExternalAPI.query(trx).patch({ code: ExternalAPIStatuses.APPROVED }).where('id', externalAPIId);
+    }
   },
 
   createExternalAPI: async (formId, data, currentUser) => {
@@ -109,8 +109,7 @@ const service = {
     try {
       trx = await ExternalAPI.startTransaction();
       await ExternalAPI.query(trx).insert(record);
-      // any urls on this form pre-approved?
-      await service._updateAllPreApproved(formId, record, trx);
+      await service._approveKnownUrl(record.id, trx);
       await trx.commit();
       return ExternalAPI.query().findById(record.id);
     } catch (err) {
@@ -134,6 +133,7 @@ const service = {
         // let's use a different method for the administrators to update status code and allow send user token
         // this method should not change the status code
         code: existing.code,
+        allowSendUserToken: existing.allowSendUserToken,
         updatedBy: currentUser.usernameIdp,
       };
       if (existing.endpointUrl.split('?')[0] !== record.endpointUrl.split('?')[0]) {
@@ -142,8 +142,7 @@ const service = {
       }
       service.checkAllowSendUserToken(record, existing.allowSendUserToken);
       await ExternalAPI.query(trx).modify('findByIdAndFormId', externalAPIId, formId).update(record);
-      // any urls on this form pre-approved?
-      await service._updateAllPreApproved(formId, record, trx);
+      await service._approveKnownUrl(externalAPIId, trx);
       await trx.commit();
       return ExternalAPI.query().findById(externalAPIId);
     } catch (err) {

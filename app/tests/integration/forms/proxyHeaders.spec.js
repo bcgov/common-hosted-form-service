@@ -188,6 +188,24 @@ describe('GET /proxy/external', () => {
     expect(externalGet).toHaveBeenCalledWith('https://pub.example.test/lookup');
   });
 
+  it('adds the path to the url of the API', async () => {
+    const headers = await headersFor({ formId: forms.pub.formId });
+
+    const response = await callExternal(headers.body[HEADER]).set('X-CHEFS-EXTERNAL-API-PATH', '/items?page=1');
+
+    expect(response.status).toBe(200);
+    expect(externalGet).toHaveBeenCalledWith('https://pub.example.test/lookup/items?page=1');
+  });
+
+  it.each(['../items', '..%2fitems'])('rejects the path %p', async (path) => {
+    const headers = await headersFor({ formId: forms.pub.formId });
+
+    const response = await callExternal(headers.body[HEADER]).set('X-CHEFS-EXTERNAL-API-PATH', path);
+
+    expect(response.status).toBe(400);
+    expect(externalGet).not.toHaveBeenCalled();
+  });
+
   it('rejects headers for a form that is not active', async () => {
     const header = encryptionService.encryptProxy({ formId: forms.inactive.formId, idp: 'public', issuedAt: Date.now() });
 

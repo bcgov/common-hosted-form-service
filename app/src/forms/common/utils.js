@@ -7,6 +7,9 @@ const { Regex } = require('./constants');
 // CHEFS file ids are UUIDs, as stored in file_storage.id
 const FILE_ID = new RegExp(Regex.UUID);
 
+// A '..' segment with encoded characters.
+const PARENT_SEGMENT = /(?:\/|%2f|%5c)(?:\.|%2e){2}(?:\/|%2f|%5c|;|%3b|$)/i;
+
 const setupMount = (type, app, routeConfig) => {
   const basePath = `/${type}`;
 
@@ -360,11 +363,30 @@ const fileSearchEntries = (value) => {
 
 const isFileId = (id) => typeof id === 'string' && FILE_ID.test(id);
 
+/**
+ * @function isUrlWithin
+ * Checks that a url is the base url or a path below it, on the same protocol,
+ * host and port. Query strings are not compared.
+ * @param {string} baseUrl The base url
+ * @param {string} url The url to check
+ * @returns {boolean} false if either is not a valid url
+ */
+const isUrlWithin = (baseUrl, url) => {
+  const base = URL.parse(baseUrl);
+  const target = URL.parse(url);
+  if (!base || base.protocol !== target?.protocol || base.host !== target.host || PARENT_SEGMENT.test(target.pathname)) {
+    return false;
+  }
+  const basePath = base.pathname.endsWith('/') ? base.pathname : `${base.pathname}/`;
+  return `${target.pathname}/`.startsWith(basePath);
+};
+
 module.exports = {
   chefsTemplate,
   falsey,
   findFileIds,
   getBaseUrl,
+  isUrlWithin,
   setupMount,
   queryUtils,
   typeUtils,
