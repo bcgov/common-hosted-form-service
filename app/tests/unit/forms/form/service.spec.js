@@ -1867,7 +1867,7 @@ describe('createSubmission', () => {
 
   it('does not send the received email for a draft submission (but still calls the gated enqueue)', async () => {
     service.validateScheduleObject = jest.fn().mockReturnValueOnce({ status: 'success' });
-    service.readForm = jest.fn().mockReturnValueOnce({ id: formId, versions: [{ version: 1 }], identityProviders: [] });
+    service.readForm = jest.fn().mockReturnValueOnce({ id: formId, versions: [{ version: 1 }], enableSubmitterDraft: true, identityProviders: [] });
     service.readSubmission = jest.fn().mockReturnValueOnce({});
     service.readVersion = jest.fn().mockReturnValueOnce({ id: '123', formId: formId, schema: {} });
     eventService.formSubmissionEventReceived = jest.fn().mockReturnValueOnce();
@@ -1882,8 +1882,20 @@ describe('createSubmission', () => {
     expect(eventService.formSubmissionEventReceived).not.toHaveBeenCalled();
   });
 
+  it('refuses a draft when the form has drafts off', async () => {
+    service.readForm = jest.fn().mockResolvedValue({ id: formId, enableSubmitterDraft: false, identityProviders: [{ code: 'idir' }] });
+    service.readVersion = jest.fn().mockResolvedValue({ id: '123', formId, schema: {} });
+
+    await expect(service.createSubmission('123', { draft: true, submission: { data: {} } }, currentUser, { dedupKey: 'key' })).rejects.toMatchObject({
+      status: 403,
+      detail: 'This form does not allow saving drafts.',
+    });
+
+    expect(FormSubmission.startTransaction).not.toHaveBeenCalled();
+  });
+
   it.each(['public', 'bceid-basic'])('checks for spent Turnstile proof before creating a %s draft', async (code) => {
-    service.readForm = jest.fn().mockResolvedValue({ id: formId, identityProviders: [{ code }] });
+    service.readForm = jest.fn().mockResolvedValue({ id: formId, enableSubmitterDraft: true, identityProviders: [{ code }] });
     service.readVersion = jest.fn().mockResolvedValue({ id: '123', formId, schema: {} });
     const proof = { jti: 'spent-proof' };
     const error = Object.assign(new Error('Verify again before submitting.'), { code: 'TURNSTILE_REQUIRED' });

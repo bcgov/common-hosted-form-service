@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { nextTick, ref } from 'vue';
 
 import FormViewer from '~/components/designer/FormViewer.vue';
+import FormViewerActions from '~/components/designer/FormViewerActions.vue';
 import templateExtensions from '~/plugins/templateExtensions';
 import { fileService, formService, rbacService } from '~/services';
 import { PROXY_HEADERS_REFRESH_MS } from '~/services/formService';
@@ -1844,6 +1845,39 @@ describe('FormViewer.vue', () => {
 
     expect(alertSpy).toBeCalledTimes(1);
   });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+  ])(
+    'bulk upload on %s and drafts on %s offers bulk upload: %s',
+    async (bulkUpload, drafts, offered) => {
+      const wrapper = shallowMount(FormViewer, {
+        props: { formId: formId, displayTitle: true },
+        global: {
+          provide: {
+            setWideLayout: vi.fn(),
+          },
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      await flushPromises();
+
+      wrapper.vm.isFormScheduleExpired = false;
+      wrapper.vm.form.allowSubmitterToUploadFile = bulkUpload;
+      wrapper.vm.form.enableSubmitterDraft = drafts;
+      await nextTick();
+
+      expect(
+        wrapper
+          .findComponent(FormViewerActions)
+          .props('allowSubmitterToUploadFile')
+      ).toBe(offered);
+    }
+  );
 
   it('onSubmitButton will show the submitConfirmDialog if enableSubmitterDraft is enabled', async () => {
     const wrapper = shallowMount(FormViewer, {

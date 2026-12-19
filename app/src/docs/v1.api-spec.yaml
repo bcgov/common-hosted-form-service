@@ -5721,8 +5721,8 @@ components:
             draft:
               type: boolean
               description: >-
-                Used to indicate if submission came from a draft version of a
-                form.
+                Whether the submission is a draft. The form must have drafts
+                enabled to create one.
               example: false
             submission:
               type: object

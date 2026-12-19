@@ -1529,7 +1529,9 @@ async function uploadFile(file, config = {}) {
       <div v-else>
         <div v-if="displayTitle">
           <FormViewerActions
-            :allow-submitter-to-upload-file="form.allowSubmitterToUploadFile"
+            :allow-submitter-to-upload-file="
+              form.allowSubmitterToUploadFile && form.enableSubmitterDraft
+            "
             :block="block"
             :bulk-file="bulkFile"
             :copy-existing-submission="form.enableCopyExistingSubmission"
