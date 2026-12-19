@@ -135,6 +135,11 @@ describe('auth getters', () => {
     expect(typeof store.identityProvider).toBe('object');
   });
 
+  it('identityProvider should return null before sign in', () => {
+    store.keycloak = undefined;
+    expect(store.identityProvider).toBeNull();
+  });
+
   it('isAdmin should return false if no admin role', () => {
     store.authenticated = true;
     roles = [];

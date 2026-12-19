@@ -21,27 +21,32 @@ class UserFormAccess extends Model {
       },
       filterUsername(query, value) {
         if (value) {
-          query.where('username', 'ilike', `%${value}%`);
+          query.where('username', 'ilike', utils.likeContains(value));
         }
       },
       filterFullName(query, value) {
         if (value) {
-          query.where('fullName', 'ilike', `%${value}%`);
+          query.where('fullName', 'ilike', utils.likeContains(value));
         }
       },
       filterFirstName(query, value) {
         if (value) {
-          query.where('firstName', 'ilike', `%${value}%`);
+          query.where('firstName', 'ilike', utils.likeContains(value));
         }
       },
       filterLastName(query, value) {
         if (value) {
-          query.where('lastName', 'ilike', `%${value}%`);
+          query.where('lastName', 'ilike', utils.likeContains(value));
         }
       },
       filterEmail(query, value) {
         if (value) {
-          query.where('email', 'ilike', `%${value}%`);
+          query.where('email', 'ilike', utils.likeContains(value));
+        }
+      },
+      filterEmailExact(query, value) {
+        if (value) {
+          query.whereRaw('lower("email") = lower(?)', [value]);
         }
       },
       filterFormId(query, value) {
@@ -51,13 +56,16 @@ class UserFormAccess extends Model {
       },
       filterFormName(query, value) {
         if (value) {
-          query.where('formName', 'ilike', `%${value}%`);
+          query.where('formName', 'ilike', utils.likeContains(value));
         }
       },
       filterActive(query, value) {
         if (value !== undefined) {
           query.where('active', value);
         }
+      },
+      filterHasRole(query) {
+        query.whereRaw(utils.nonEmptyArray('roles').sql);
       },
       filterByAccess(query, idps, roles, permissions) {
         const clauses = [];

@@ -21,34 +21,65 @@ idpService.findByCode = jest.fn().mockReturnValue(null);
 idpService.getIdentityProviders = jest.fn().mockResolvedValue([]);
 
 describe('list', () => {
-  it('should query user table by id', async () => {
-    const params = {
-      email: 'email',
-      firstName: 'firstName',
-      fullName: 'fullName',
-      idpUserId: 'idpUserId',
-      lastName: 'lastName',
-      search: 'search',
-      username: 'username',
-      idpCode: 'idp',
-      stale: false,
-    };
+  const idir = { idp: 'idir' };
+  const basic = { idp: 'bceid-basic' };
 
-    await service.list(params);
+  beforeEach(() => {
+    jest.spyOn(idpService, 'findByCode').mockImplementation(async (code) => (['idir', 'bceid-basic'].includes(code) ? { code } : undefined));
+    jest.spyOn(idpService, 'userSearch').mockResolvedValue([]);
+  });
 
-    expect(MockModel.query).toBeCalledTimes(1);
-    expect(MockModel.query).toBeCalledWith();
-    expect(MockModel.modify).toBeCalledTimes(10);
-    expect(MockModel.modify).toBeCalledWith('filterIdpUserId', params.idpUserId);
-    expect(MockModel.modify).toBeCalledWith('filterIdpCodes', [params.idpCode]);
-    expect(MockModel.modify).toBeCalledWith('filterUsername', params.username, false, false);
-    expect(MockModel.modify).toBeCalledWith('filterFullName', params.fullName);
-    expect(MockModel.modify).toBeCalledWith('filterFirstName', params.firstName);
-    expect(MockModel.modify).toBeCalledWith('filterLastName', params.lastName);
-    expect(MockModel.modify).toBeCalledWith('filterEmail', params.email, false, false);
-    expect(MockModel.modify).toBeCalledWith('filterSearch', params.search);
-    expect(MockModel.modify).toBeCalledWith('orderLastFirstAscending');
-    expect(MockModel.modify).toBeCalledWith('filterStale', params.stale);
+  afterEach(() => {
+    idpService.userSearch.mockRestore();
+    idpService.findByCode = jest.fn().mockReturnValue(null);
+  });
+
+  it('should search by part of a value for IDIR users', async () => {
+    const params = { idpCode: 'idir', search: 'smith', fullName: 'john', stale: 'false', other: 'x' };
+
+    await service.list(params, idir);
+
+    expect(idpService.userSearch).toBeCalledWith({ idpCode: 'idir', search: 'smith', fullName: 'john', stale: 'false' }, { exactOnly: false });
+  });
+
+  it('should treat azureidir users as IDIR users', async () => {
+    await service.list({ idpCode: 'idir', search: 'smith' }, { idp: 'azureidir' });
+
+    expect(idpService.userSearch).toBeCalledWith({ idpCode: 'idir', search: 'smith' }, { exactOnly: false });
+  });
+
+  it('should search by exact email or username for other users', async () => {
+    await service.list({ idpCode: 'idir', email: 'a@example.com', username: 'abc' }, basic);
+
+    expect(idpService.userSearch).toBeCalledWith({ idpCode: 'idir', email: 'a@example.com', username: 'abc' }, { exactOnly: true });
+  });
+
+  it.each([
+    ['part of a value from other users', { idpCode: 'idir', search: 'smith' }, basic],
+    ['an idpUserId from other users', { idpCode: 'idir', idpUserId: 'abc-123' }, basic],
+    ['a stale value that is not a boolean', { idpCode: 'idir', search: 'smith', stale: 'maybe' }, idir],
+    ['a missing idpCode', { search: 'smith' }, idir],
+    ['an unknown idpCode', { idpCode: 'nope', search: 'smith' }, idir],
+    ['no search term', { idpCode: 'idir', stale: 'false' }, idir],
+    ['a short search term', { idpCode: 'idir', email: 'ab' }, idir],
+    ['repeated values', { idpCode: 'idir', email: ['a@example.com', 'b@example.com'] }, idir],
+    ['object values', { idpCode: 'idir', search: { a: 'b' } }, idir],
+  ])('should reject %s', async (_name, params, currentUser) => {
+    await expect(service.list(params, currentUser)).rejects.toMatchObject({ status: 422 });
+    expect(idpService.userSearch).not.toBeCalled();
+  });
+
+  it('should search by idpUserId for IDIR users', async () => {
+    await service.list({ idpCode: 'idir', idpUserId: 'abc-123' }, idir);
+
+    expect(idpService.userSearch).toBeCalledWith({ idpCode: 'idir', idpUserId: 'abc-123' }, { exactOnly: false });
+  });
+
+  it('should pass on a search error', async () => {
+    const error = new Error('search failed');
+    idpService.userSearch.mockRejectedValue(error);
+
+    await expect(service.list({ idpCode: 'bceid-basic', email: 'a@example.com' }, basic)).rejects.toBe(error);
   });
 });
 

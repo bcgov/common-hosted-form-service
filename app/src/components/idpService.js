@@ -1,9 +1,14 @@
+const Problem = require('api-problem');
+
 const errorToProblem = require('./errorToProblem');
 const { IdentityProvider, User } = require('../forms/common/models');
 
 const SERVICE = 'IdpService';
 
 const IDP_KEY = 'identity_provider';
+
+const USER_SEARCH_FIELDS = ['id', 'username', 'fullName', 'email', 'idpCode'];
+const USER_SEARCH_LIMIT = 50;
 
 function stringToGUID(s) {
   const regex = /^([0-9a-fA-F]{8})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{12})/;
@@ -177,7 +182,14 @@ class IdpService {
     return valid;
   }
 
-  async userSearch(params) {
+  /**
+   * Searches users of an identity provider.
+   *
+   * @param {object} params the search values.
+   * @param {object} options `exactOnly` matches username and email as whole values.
+   * @returns the matching users, limited in fields and count.
+   */
+  async userSearch(params, { exactOnly = false } = {}) {
     // check the idpCode, set up User query accordingly.
     let idp = null;
     if (params && params.idpCode) {
@@ -188,10 +200,10 @@ class IdpService {
         let valid = this._validateQueryGroups(idp, params, q);
         // ok, if not valid then we want to throw an error
         if (!valid) {
-          throw new Error(idp.extra.userSearch.detail);
+          throw new Problem(422, { detail: idp.extra.userSearch.detail });
         }
         // guess we are good, return the customized user search.
-        return q.modify('orderLastFirstAscending');
+        return q.modify('orderLastFirstAscending').select(USER_SEARCH_FIELDS).limit(USER_SEARCH_LIMIT);
       }
     }
 
@@ -210,14 +222,16 @@ class IdpService {
     return User.query()
       .modify('filterIdpUserId', params.idpUserId)
       .modify('filterIdpCodes', idpCodes)
-      .modify('filterUsername', params.username, false, false)
+      .modify('filterUsername', params.username, exactOnly, false)
       .modify('filterFullName', params.fullName)
       .modify('filterFirstName', params.firstName)
       .modify('filterLastName', params.lastName)
-      .modify('filterEmail', params.email, false, false)
+      .modify('filterEmail', params.email, exactOnly, false)
       .modify('filterStale', params.stale)
       .modify('filterSearch', params.search)
-      .modify('orderLastFirstAscending');
+      .modify('orderLastFirstAscending')
+      .select(USER_SEARCH_FIELDS)
+      .limit(USER_SEARCH_LIMIT);
   }
 
   applyUserSearchFilters(filter, params, query) {

@@ -1,7 +1,17 @@
 const Knex = require('knex');
 
 const { FormSubmission } = require('../../../../../src/forms/common/models');
-const { toArray, inArrayClause, inArrayFilter, isWildcard, nonEmptyArray, anyInArray, submissionDataField } = require('../../../../../src/forms/common/models/utils');
+const {
+  toArray,
+  inArrayClause,
+  inArrayFilter,
+  isWildcard,
+  escapeLike,
+  likeContains,
+  nonEmptyArray,
+  anyInArray,
+  submissionDataField,
+} = require('../../../../../src/forms/common/models/utils');
 
 // Builds SQL only; no connection.
 const knex = Knex({ client: 'pg' });
@@ -70,6 +80,23 @@ describe('Test Model Utils isWildcard function', () => {
     expect(isWildcard(['*', 'owner'])).toBe(false);
     expect(isWildcard(['owner'])).toBe(false);
     expect(isWildcard([])).toBe(false);
+  });
+});
+
+describe('Test Model Utils escapeLike function', () => {
+  it('should escape the LIKE wildcards and the escape character', () => {
+    expect(escapeLike('a%b_c\\d')).toBe('a\\%b\\_c\\\\d');
+  });
+
+  it('should leave other text as is', () => {
+    expect(escapeLike("O'Brien *")).toBe("O'Brien *");
+    expect(escapeLike(12)).toBe('12');
+  });
+});
+
+describe('Test Model Utils likeContains function', () => {
+  it('should match the escaped value anywhere', () => {
+    expect(likeContains('50%')).toBe('%50\\%%');
   });
 });
 

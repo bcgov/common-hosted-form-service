@@ -64,7 +64,7 @@ export const useAuthStore = defineStore('auth', {
     },
     identityProvider: (state) => {
       const idpStore = useIdpStore();
-      return state.keycloak.tokenParsed
+      return state.keycloak?.tokenParsed
         ? idpStore.findByHint(state.tokenParsed.identity_provider)
         : null;
     },

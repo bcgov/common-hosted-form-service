@@ -1,6 +1,7 @@
 const { Model } = require('objection');
 const { Timestamps } = require('../mixins');
 const stamps = require('../jsonSchema').stamps;
+const { likeContains } = require('../utils');
 
 class Permission extends Timestamps(Model) {
   static get tableName() {
@@ -31,13 +32,13 @@ class Permission extends Timestamps(Model) {
       filterCode(query, value) {
         if (value) {
           // ilike is postgres case insensitive like
-          query.where('code', 'ilike', `%${value}%`);
+          query.where('code', 'ilike', likeContains(value));
         }
       },
       filterDisplay(query, value) {
         if (value) {
           // ilike is postgres case insensitive like
-          query.where('display', 'ilike', `%${value}%`);
+          query.where('display', 'ilike', likeContains(value));
         }
       },
       filterActive(query, value) {

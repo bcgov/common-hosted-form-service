@@ -2880,6 +2880,7 @@ paths:
   /rbac/forms:
     get:
       summary: Get a list of users and roles for a form
+      description: Lists users with a role on the form, limited to those with any of the given roles or permissions.
       operationId: getFormUsers
       tags:
         - RBAC
@@ -2938,11 +2939,6 @@ paths:
             type: boolean
           example: true
           description: is the form active flag
-        - in: query
-          name: idps
-          schema:
-            type: string
-          description: identity provider (idp field) associated with form
         - in: query
           name: roles
           schema:
@@ -3545,6 +3541,7 @@ paths:
   /users:
     get:
       summary: Get a list of users and their roles
+      description: Requires idpCode and a search term of at least 3 characters, and returns at most 50 users. IDIR users can search by name or partial value; other users search by exact email or username.
       operationId: listUsers
       tags:
         - User
@@ -3553,7 +3550,7 @@ paths:
           name: idpUserId
           schema:
             type: string
-          description: user identity provider id
+          description: user identity provider id; only IDIR users can search by it
         - in: query
           name: username
           schema:
@@ -3586,9 +3583,15 @@ paths:
           description: string to match against username, fullName and Email
         - in: query
           name: idpCode
+          required: true
           schema:
             type: string
           description: Filter results to only users with specified idpCode
+        - in: query
+          name: stale
+          schema:
+            type: boolean
+          description: Filter results to only users with specified stale status
       responses:
         '200':
           description: OK
@@ -3597,11 +3600,31 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/User'
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      description: ID of the user
+                      example: 5dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
+                    username:
+                      type: string
+                      description: Username of this user
+                      example: jsmith
+                    fullName:
+                      type: string
+                      example: Jane Smith
+                    email:
+                      type: string
+                      example: jsmith@gov.bc.ca
+                    idpCode:
+                      type: string
+                      example: idir
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:

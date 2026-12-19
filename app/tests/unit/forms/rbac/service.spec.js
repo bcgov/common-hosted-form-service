@@ -1,6 +1,6 @@
 const service = require('../../../../src/forms/rbac/service');
 const authService = require('../../../../src/forms/auth/service');
-const { FormMigrationLog } = require('../../../../src/forms/common/models');
+const { FormMigrationLog, UserFormAccess } = require('../../../../src/forms/common/models');
 
 jest.mock('~/forms/common/models');
 
@@ -158,5 +158,65 @@ describe('getCurrentUserForms', () => {
     expect(result).toMatchObject([]);
     expect(authService.getUserForms).toBeCalledWith(userInfo, { ...params, active: true }, headers);
     expect(authService.filterForms).toBeCalledWith(userInfo, [], ['team']);
+  });
+});
+
+describe('form user queries', () => {
+  let builder;
+
+  beforeEach(() => {
+    builder = { modify: jest.fn().mockReturnThis() };
+    UserFormAccess.query = jest.fn().mockReturnValue(builder);
+  });
+
+  it.each([
+    [{ formId: 'f' }, [undefined, undefined, undefined]],
+    [{ formId: 'f', idps: '*' }, [undefined, undefined, undefined]],
+    [{ formId: 'f', roles: 'owner', permissions: 'form_read' }, [undefined, 'owner', 'form_read']],
+  ])('getFormTeam should need a role and ignore idps for %j', async (params, access) => {
+    await service.getFormTeam(params);
+
+    expect(builder.modify).toBeCalledWith('filterFormId', 'f');
+    expect(builder.modify).toBeCalledWith('filterActive', true);
+    expect(builder.modify).toBeCalledWith('filterByAccess', ...access);
+    expect(builder.modify).toBeCalledWith('filterHasRole');
+  });
+
+  it.each(['getFormUsers', 'getUserForms'])('%s should keep every access filter and not need a role', async (name) => {
+    await service[name]({ formId: 'f', idps: 'idir', roles: 'owner', permissions: 'form_read' });
+
+    expect(builder.modify).toBeCalledWith('filterByAccess', 'idir', 'owner', 'form_read');
+    expect(builder.modify).not.toBeCalledWith('filterHasRole');
+  });
+});
+
+describe('isFormTeamMember', () => {
+  let builder;
+
+  beforeEach(() => {
+    builder = { modify: jest.fn().mockReturnThis(), first: jest.fn().mockResolvedValue(undefined) };
+    UserFormAccess.query = jest.fn().mockReturnValue(builder);
+  });
+
+  it.each([
+    [undefined, 'a@example.com'],
+    ['f', undefined],
+  ])('should be false without a form and email (%s, %s)', async (formId, email) => {
+    expect(await service.isFormTeamMember(formId, email)).toBe(false);
+    expect(UserFormAccess.query).not.toBeCalled();
+  });
+
+  it('should match the whole email of a user with a role on an active form', async () => {
+    builder.first.mockResolvedValue({ userId: 'u' });
+
+    expect(await service.isFormTeamMember('f', 'a@example.com')).toBe(true);
+    expect(builder.modify).toBeCalledWith('filterFormId', 'f');
+    expect(builder.modify).toBeCalledWith('filterActive', true);
+    expect(builder.modify).toBeCalledWith('filterEmailExact', 'a@example.com');
+    expect(builder.modify).toBeCalledWith('filterByAccess', undefined, '*', undefined);
+  });
+
+  it('should be false when no user matches', async () => {
+    expect(await service.isFormTeamMember('f', 'a@example.com')).toBe(false);
   });
 });

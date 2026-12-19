@@ -198,11 +198,11 @@ module.exports = {
         if (formTenantUsers) {
           response = await Promise.all(formTenantUsers.map(_mapCstarUser));
         } else {
-          response = await service.getFormUsers(req.query);
+          response = await service.getFormTeam(req.query);
         }
       } else {
         // Personal/classic CHEFS: look up form team members from local DB.
-        response = await service.getFormUsers(req.query);
+        response = await service.getFormTeam(req.query);
       }
       res.status(200).json(response);
     } catch (error) {
@@ -276,9 +276,9 @@ module.exports = {
     }
   },
   isUserPartOfFormTeams: async (req, res, next) => {
-    let result = true;
     try {
-      const { formId, email } = req.query;
+      const { formId } = req.query;
+      const email = typeof req.query.email === 'string' ? req.query.email : undefined;
 
       // For tenanted forms with group assignments, validate against CSTAR groups.
       // Returns null when the form has no groups → fall through to CHEFS team check.
@@ -290,10 +290,7 @@ module.exports = {
       }
 
       // Personal / classic CHEFS: check whether the user is a form team member.
-      const response = await service.getFormUsers(req.query);
-      if (Array.isArray(response) && response.length === 0) {
-        result = false;
-      }
+      const result = await service.isFormTeamMember(formId, email);
       res.status(200).json(result);
     } catch (error) {
       next(error);

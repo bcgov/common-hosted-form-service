@@ -7,6 +7,23 @@ const authService = require('../auth/service');
 const idpService = require('../../components/idpService');
 const log = require('../../components/log')(module.filename);
 
+const _formUsersQuery = (params) => {
+  params = queryUtils.defaultActiveOnly(params);
+  return UserFormAccess.query()
+    .modify('filterUserId', params.userId)
+    .modify('filterIdpUserId', params.idpUserId)
+    .modify('filterUsername', params.username)
+    .modify('filterFullName', params.fullName)
+    .modify('filterFirstName', params.firstName)
+    .modify('filterLastName', params.lastName)
+    .modify('filterEmail', params.email)
+    .modify('filterFormId', params.formId)
+    .modify('filterFormName', params.formName)
+    .modify('filterActive', params.active)
+    .modify('filterByAccess', params.idps, params.roles, params.permissions)
+    .modify('orderDefault');
+};
+
 const service = {
   list: async () => {
     return FormRoleUser.query().allowGraph('[form, userRole, user]').withGraphFetched('[form, userRole, user]').modify('orderCreatedAtDescending');
@@ -141,21 +158,31 @@ const service = {
   },
 
   getFormUsers: async (params) => {
-    params = queryUtils.defaultActiveOnly(params);
-    const items = await UserFormAccess.query()
-      .modify('filterUserId', params.userId)
-      .modify('filterIdpUserId', params.idpUserId)
-      .modify('filterUsername', params.username)
-      .modify('filterFullName', params.fullName)
-      .modify('filterFirstName', params.firstName)
-      .modify('filterLastName', params.lastName)
-      .modify('filterEmail', params.email)
-      .modify('filterFormId', params.formId)
-      .modify('filterFormName', params.formName)
-      .modify('filterActive', params.active)
-      .modify('filterByAccess', params.idps, params.roles, params.permissions)
-      .modify('orderDefault');
-    return items;
+    return _formUsersQuery(params);
+  },
+
+  /**
+   * Lists the users with a role on a form, limited to those with any of the
+   * given roles or permissions. The idps filter is ignored.
+   */
+  getFormTeam: async (params) => {
+    return _formUsersQuery({ ...params, idps: undefined }).modify('filterHasRole');
+  },
+
+  /**
+   * Checks whether a user with the given email has a role on a form.
+   */
+  isFormTeamMember: async (formId, email) => {
+    if (!formId || !email) return false;
+
+    const member = await UserFormAccess.query()
+      .modify('filterFormId', formId)
+      .modify('filterActive', true)
+      .modify('filterEmailExact', email)
+      .modify('filterByAccess', undefined, '*', undefined)
+      .first();
+
+    return !!member;
   },
 
   getSubmissionUsers: async (params) => {
@@ -170,22 +197,7 @@ const service = {
   },
 
   getUserForms: async (params) => {
-    params = queryUtils.defaultActiveOnly(params);
-    const items = await UserFormAccess.query()
-      .modify('filterUserId', params.userId)
-      .modify('filterIdpUserId', params.idpUserId)
-      .modify('filterUsername', params.username)
-      .modify('filterFullName', params.fullName)
-      .modify('filterFirstName', params.firstName)
-      .modify('filterLastName', params.lastName)
-      .modify('filterEmail', params.email)
-      .modify('filterFormId', params.formId)
-      .modify('filterFormName', params.formName)
-      .modify('filterActive', params.active)
-      .modify('filterByAccess', params.idps, params.roles, params.permissions)
-      .modify('orderDefault');
-
-    return items;
+    return _formUsersQuery(params);
   },
 
   setFormUsers: async (formId, userId, data, currentUser) => {

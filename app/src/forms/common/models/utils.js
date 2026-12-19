@@ -17,6 +17,12 @@ const inArrayFilter = (column, values) => {
   return { sql: `(array_length("${column}", 1) > 0 and (${clause.sql}))`, bindings: clause.bindings };
 };
 
+// Escapes the LIKE wildcards in a value so it matches literally.
+const escapeLike = (value) => String(value).replaceAll(/[\\%_]/g, '\\$&');
+
+// Pattern that matches values containing `value`.
+const likeContains = (value) => `%${escapeLike(value)}%`;
+
 const isWildcard = (values) => values.length === 1 && values[0] === '*';
 
 const nonEmptyArray = (column) => {
@@ -42,6 +48,8 @@ module.exports = {
   inArrayClause,
   inArrayFilter,
   isWildcard,
+  escapeLike,
+  likeContains,
   nonEmptyArray,
   anyInArray,
   submissionDataField,

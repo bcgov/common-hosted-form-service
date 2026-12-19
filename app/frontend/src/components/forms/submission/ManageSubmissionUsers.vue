@@ -5,9 +5,10 @@ import { useI18n } from 'vue-i18n';
 
 import BaseDialog from '~/components/base/BaseDialog.vue';
 import { rbacService, userService } from '~/services';
+import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
-import { useIdpStore } from '~/store/identityProviders';
+import { USER_SEARCH_MIN_LENGTH, useIdpStore } from '~/store/identityProviders';
 import { FormPermissions, NotificationTypes, Regex } from '~/utils/constants';
 import { filterObject } from '~/utils/transformUtils';
 
@@ -39,12 +40,14 @@ const userSearchResults = ref([]);
 const userSearchSelection = ref(null); // the selected user
 const userToDelete = ref({});
 
+const authStore = useAuthStore();
 const formStore = useFormStore();
 const idpStore = useIdpStore();
 const notificationStore = useNotificationStore();
 
 const { isRTL, form } = storeToRefs(formStore);
 const { formAccessButtons } = storeToRefs(idpStore);
+const { identityProvider } = storeToRefs(authStore);
 
 // True when this form uses CSTAR group-based access and draft sharing is restricted to those groups.
 // form.hasGroups is set by the backend _fetchSubmissionData so it's available without an
@@ -55,8 +58,12 @@ const isGroupRestricted = computed(
 
 const autocompleteItems = computed(() => userSearchResults.value);
 
+const searchRules = computed(() =>
+  idpStore.userSearchRules(selectedIdp.value, identityProvider.value?.code)
+);
+
 const autocompleteLabel = computed(() =>
-  idpStore.isPrimary(selectedIdp.value)
+  idpStore.isPrimary(selectedIdp.value) && !searchRules.value
     ? t('trans.manageSubmissionUsers.requiredField')
     : t('trans.manageSubmissionUsers.exactEmailOrUsername')
 );
@@ -94,7 +101,7 @@ async function onChangeUserSearchInput(input) {
     // The form's IDP (only support 1 at a time right now), blank is 'team' and should be Primary
     let params = {};
     params.idpCode = selectedIdp.value;
-    let teamMembershipConfig = idpStore.teamMembershipSearch(selectedIdp.value);
+    let teamMembershipConfig = searchRules.value;
     if (teamMembershipConfig) {
       if (input.length < teamMembershipConfig.text.minLength)
         throw new Error(t(teamMembershipConfig.text.message));
@@ -105,6 +112,9 @@ async function onChangeUserSearchInput(input) {
       } else {
         params.username = input;
       }
+    } else if (input.length < USER_SEARCH_MIN_LENGTH) {
+      userSearchResults.value = [];
+      return;
     } else {
       params.search = input;
     }

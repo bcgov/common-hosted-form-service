@@ -6,7 +6,7 @@ module.exports = {
   //
   list: async (req, res, next) => {
     try {
-      const response = await service.list(req.query);
+      const response = await service.list(req.query, req.currentUser);
       res.status(200).json(response);
     } catch (error) {
       next(error);

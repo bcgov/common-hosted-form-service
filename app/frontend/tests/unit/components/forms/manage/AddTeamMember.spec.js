@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, vi } from 'vitest';
 
 import AddTeamMember from '~/components/forms/manage/AddTeamMember.vue';
+import { useAuthStore } from '~/store/auth';
 import { useIdpStore } from '~/store/identityProviders';
 import { FormRoleCodes, AppPermissions } from '~/utils/constants';
 import userService from '~/services/userService';
@@ -1364,6 +1365,7 @@ describe('AddTeamMember.vue', () => {
     const idpStore = useIdpStore(pinia);
 
     idpStore.providers = [IDIR, BCEIDBASIC, BCEIDBUSINESS, PUBLIC];
+    useAuthStore(pinia).identityProvider = { code: IDIR.code };
 
     const wrapper = mount(AddTeamMember, {
       props: {
@@ -1399,6 +1401,124 @@ describe('AddTeamMember.vue', () => {
     wrapper.vm.selectedIdp = IDIR.code;
     await wrapper.vm.searchUsers('johndoe');
     expect(wrapper.vm.entries[0].search).toEqual('johndoe');
+  });
+
+  it('search users needs 3 characters to search by part of a value', async () => {
+    const getUsersSpy = vi.spyOn(userService, 'getUsers');
+    getUsersSpy.mockReset();
+    const pinia = createTestingPinia({ stubActions: false });
+
+    setActivePinia(pinia);
+    const idpStore = useIdpStore(pinia);
+
+    idpStore.providers = [IDIR, BCEIDBASIC, BCEIDBUSINESS, PUBLIC];
+    useAuthStore(pinia).identityProvider = { code: IDIR.code };
+
+    const wrapper = mount(AddTeamMember, {
+      props: {
+        formId: formId,
+      },
+      global: {
+        plugins: [pinia],
+        stubs: {
+          VTooltip: {
+            name: 'VTooltip',
+            template: '<div class="v-tooltip-stub"><slot /></div>',
+          },
+          VBtn: {
+            name: 'VBtn',
+            template: '<div class="v-btn-stub"><slot /></div>',
+          },
+          VIcon: {
+            name: 'VIcon',
+            template: '<div class="v-icon-stub"><slot /></div>',
+          },
+          VChipGroup: {
+            name: 'VChipGroup',
+            template: '<div class="v-chip-group-stub"><slot /></div>',
+          },
+          VChip: {
+            name: 'VChip',
+            template: '<div class="v-chip-stub"><slot /></div>',
+          },
+        },
+      },
+    });
+
+    wrapper.vm.selectedIdp = IDIR.code;
+    wrapper.vm.entries = [exampleUser];
+    await wrapper.vm.searchUsers('jo');
+
+    expect(getUsersSpy).not.toHaveBeenCalled();
+    expect(wrapper.vm.entries).toEqual([]);
+  });
+
+  it('search users asks other users for an exact email or username', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const getUsersSpy = vi.spyOn(userService, 'getUsers');
+    getUsersSpy.mockReset();
+    getUsersSpy.mockImplementation((params) => ({ data: [params] }));
+    const pinia = createTestingPinia({ stubActions: false });
+
+    setActivePinia(pinia);
+    const idpStore = useIdpStore(pinia);
+
+    idpStore.providers = [IDIR, BCEIDBASIC, BCEIDBUSINESS, PUBLIC];
+    useAuthStore(pinia).identityProvider = { code: BCEIDBASIC.code };
+
+    const wrapper = mount(AddTeamMember, {
+      props: {
+        formId: formId,
+      },
+      global: {
+        plugins: [pinia],
+        stubs: {
+          VTooltip: {
+            name: 'VTooltip',
+            template: '<div class="v-tooltip-stub"><slot /></div>',
+          },
+          VBtn: {
+            name: 'VBtn',
+            template: '<div class="v-btn-stub"><slot /></div>',
+          },
+          VIcon: {
+            name: 'VIcon',
+            template: '<div class="v-icon-stub"><slot /></div>',
+          },
+          VChipGroup: {
+            name: 'VChipGroup',
+            template: '<div class="v-chip-group-stub"><slot /></div>',
+          },
+          VChip: {
+            name: 'VChip',
+            template: '<div class="v-chip-stub"><slot /></div>',
+          },
+        },
+      },
+    });
+
+    wrapper.vm.selectedIdp = IDIR.code;
+    await flushPromises();
+    expect(wrapper.vm.autocompleteLabel).toEqual(
+      'trans.addTeamMember.enterExactUsername'
+    );
+
+    await wrapper.vm.searchUsers('jo');
+    expect(getUsersSpy).not.toHaveBeenCalled();
+
+    await wrapper.vm.searchUsers('johndoe');
+    expect(getUsersSpy).toHaveBeenLastCalledWith({
+      stale: false,
+      idpCode: IDIR.code,
+      username: 'johndoe',
+    });
+
+    await wrapper.vm.searchUsers('john@example.com');
+    expect(getUsersSpy).toHaveBeenLastCalledWith({
+      stale: false,
+      idpCode: IDIR.code,
+      email: 'john@example.com',
+    });
   });
 
   it('search users should throw error if the idp config text min length is too short', async () => {

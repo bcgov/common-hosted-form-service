@@ -4,8 +4,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import userService from '~/services/userService';
+import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
-import { useIdpStore } from '~/store/identityProviders';
+import { USER_SEARCH_MIN_LENGTH, useIdpStore } from '~/store/identityProviders';
 import { Regex } from '~/utils/constants';
 
 const { t, locale } = useI18n({ useScope: 'global' });
@@ -19,6 +20,7 @@ defineProps({
 
 const emit = defineEmits(['new-users', 'adding-users']);
 
+const authStore = useAuthStore();
 const idpStore = useIdpStore();
 
 const debounceTime = 250;
@@ -33,6 +35,7 @@ const showError = ref(false);
 const entries = ref([]);
 
 const { isRTL } = storeToRefs(useFormStore());
+const { identityProvider } = storeToRefs(authStore);
 const { addTeamMemberButtons, primaryIdp } = storeToRefs(idpStore);
 
 const FORM_ROLES = computed(() => {
@@ -40,8 +43,12 @@ const FORM_ROLES = computed(() => {
   return Object.values(idpRoles).sort();
 });
 
+const searchRules = computed(() =>
+  idpStore.userSearchRules(selectedIdp.value, identityProvider.value?.code)
+);
+
 const autocompleteLabel = computed(() => {
-  return idpStore.isPrimary(selectedIdp.value)
+  return idpStore.isPrimary(selectedIdp.value) && !searchRules.value
     ? t('trans.addTeamMember.enterUsername')
     : t('trans.addTeamMember.enterExactUsername');
 });
@@ -128,7 +135,7 @@ async function searchUsers(input) {
     let params = {};
     params.stale = false;
     params.idpCode = selectedIdp.value;
-    let teamMembershipConfig = idpStore.teamMembershipSearch(selectedIdp.value);
+    let teamMembershipConfig = searchRules.value;
     if (teamMembershipConfig) {
       if (input.length < teamMembershipConfig.text.minLength)
         throw new Error(t(teamMembershipConfig.text.message));
@@ -139,6 +146,9 @@ async function searchUsers(input) {
       } else {
         params.username = input;
       }
+    } else if (input.length < USER_SEARCH_MIN_LENGTH) {
+      entries.value = [];
+      return;
     } else {
       params.search = input;
     }

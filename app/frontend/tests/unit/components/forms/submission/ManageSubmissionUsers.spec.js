@@ -7,6 +7,7 @@ import { beforeEach, expect, vi } from 'vitest';
 import { rbacService, userService } from '~/services';
 import getRouter from '~/router';
 import ManageSubmissionUsers from '~/components/forms/submission/ManageSubmissionUsers.vue';
+import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
 import { useIdpStore } from '~/store/identityProviders';
@@ -88,6 +89,7 @@ describe('ManageSubmissionUsers.vue', () => {
     const idpStore = useIdpStore(pinia);
     setActivePinia(pinia);
     idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
     const wrapper = shallowMount(ManageSubmissionUsers, {
       props: {
         isDraft: false,
@@ -110,6 +112,91 @@ describe('ManageSubmissionUsers.vue', () => {
     expect(wrapper.vm.autocompleteLabel).toEqual(
       'trans.manageSubmissionUsers.requiredField'
     );
+  });
+
+  it('autocompleteLabel asks other users for an exact email or username', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'bceid-basic' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    expect(wrapper.vm.autocompleteLabel).toEqual(
+      'trans.manageSubmissionUsers.exactEmailOrUsername'
+    );
+  });
+
+  it('onChangeUserSearchInput searches other users by exact email or username', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'bceid-basic' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    getUsersSpy.mockImplementation(async () => ({ data: [] }));
+
+    await wrapper.vm.onChangeUserSearchInput('ab');
+    await wrapper.vm.onChangeUserSearchInput('jsmith');
+    await wrapper.vm.onChangeUserSearchInput('j.smith@example.com');
+
+    expect(getUsersSpy).toHaveBeenCalledTimes(2);
+    expect(getUsersSpy).toHaveBeenCalledWith({
+      idpCode: 'idir',
+      username: 'jsmith',
+    });
+    expect(getUsersSpy).toHaveBeenCalledWith({
+      idpCode: 'idir',
+      email: 'j.smith@example.com',
+    });
+  });
+
+  it('onChangeUserSearchInput needs 3 characters to search by part of a value', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    wrapper.vm.userSearchResults = ['old'];
+
+    await wrapper.vm.onChangeUserSearchInput('ab');
+
+    expect(getUsersSpy).not.toHaveBeenCalled();
+    expect(wrapper.vm.userSearchResults).toEqual([]);
   });
 
   it('onChangeSelectedIdp does nothing if idp did not change, otherwise resets userSearchResults', () => {
@@ -138,6 +225,7 @@ describe('ManageSubmissionUsers.vue', () => {
     const idpStore = useIdpStore(pinia);
     setActivePinia(pinia);
     idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
     const wrapper = shallowMount(ManageSubmissionUsers, {
       props: {
         isDraft: false,
