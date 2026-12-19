@@ -35,6 +35,7 @@ class MockModel {}
 // Mocked Objection Functions
 MockModel.findById = jest.fn().mockReturnThis();
 MockModel.first = jest.fn().mockReturnThis();
+MockModel.forUpdate = jest.fn().mockReturnThis();
 MockModel.delete = jest.fn().mockReturnThis();
 MockModel.deleteById = jest.fn().mockReturnThis();
 MockModel.insert = jest.fn().mockReturnThis();

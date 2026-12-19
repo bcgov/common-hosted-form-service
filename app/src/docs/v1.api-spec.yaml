@@ -4474,6 +4474,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4519,6 +4521,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -5355,12 +5359,12 @@ components:
         id:
           type: string
           format: uuid
-          description: ID of ExternalApi.
+          description: ID of ExternalApi. Set by the server.
           example: 1223h78b-21d2-4128-b4e8-02ad3daipoi32
         formId:
           type: string
           format: uuid
-          description: Form ID this ExternalApi belongs to.
+          description: Form ID this ExternalApi belongs to. Taken from the path.
           example: 1223h78b-21d2-4128-b4e8-02ad3daipoi32
         name:
           type: string
@@ -5369,11 +5373,13 @@ components:
         endpointUrl:
           type: string
           format: url
-          description: Endpoint URL of the External API - the api to call.
+          description: >-
+            Endpoint URL of the External API - the api to call. Must start with
+            http:// or https:// and have no username or password.
           example: https://bcreg.com/v1/lookup
         code:
           type: string
-          description: Status code.
+          description: Status code. Set by the server.
           example: APPROVED
         sendApiKey:
           type: boolean
