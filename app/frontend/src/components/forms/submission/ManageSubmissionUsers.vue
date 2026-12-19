@@ -208,7 +208,6 @@ async function modifyPermissions(userId, permissions) {
       {
         formSubmissionId: properties.submissionId,
         userId: userId,
-        selectedUserEmail: selectedEmail,
       }
     );
     if (response.data) {

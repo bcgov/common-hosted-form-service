@@ -111,6 +111,8 @@ const removeRows = async (knex, prefix) => {
     () => knex('feature_flag_form').whereIn('formId', formIds).del(),
     () => knex('document_template').whereIn('formId', formIds).del(),
     () => knex('external_api').whereIn('formId', formIds).del(),
+    () => knex('form_group').whereIn('formId', formIds).del(),
+    () => knex('form_tenant').whereIn('formId', formIds).del(),
     () => knex('form_role_user').whereIn('formId', formIds).del(),
     () => knex('form_identity_provider').whereIn('formId', formIds).del(),
     () => knex('form_version').whereIn('formId', formIds).del(),

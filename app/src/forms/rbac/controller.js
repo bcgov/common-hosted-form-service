@@ -1,3 +1,4 @@
+const Problem = require('api-problem');
 const emailService = require('../email/emailService');
 const formService = require('../submission/service');
 const service = require('./service');
@@ -17,6 +18,9 @@ const _handleMigrationError = (error, res, next) => {
   }
   return next(error);
 };
+
+// Checks the groups of a tenanted form, or the team of any other form. A tenanted form with no groups accepts any user.
+const _isFormMember = async (req, formId, target) => (await tenantService.isUserInFormGroups(req, formId, target)) ?? service.isFormTeamMember(formId, target);
 
 const BCEID_IDP_CODES = new Set(['bceid-basic', 'bceid-business']);
 const BCEID_BASIC_IDP_CODE = 'bceid-basic';
@@ -235,15 +239,23 @@ module.exports = {
   },
   setSubmissionUserPermissions: async (req, res, next) => {
     try {
-      const submission = await formService.read(req.query.formSubmissionId, req.currentUser);
-      const response = await service.modifySubmissionUser(req.query.formSubmissionId, req.query.userId, req.body, req.currentUser);
-      if (req.body && Array.isArray(req.body.permissions) && req.query.selectedUserEmail) {
-        // Check if we are adding or removing a user from the draft invite list. empty permissions signifies that we are removing permissions from a user.
-        if (req.body.permissions.length) {
-          emailService.submissionAssigned(submission.form.id, response[0], req.query.selectedUserEmail, req.headers.referer);
-        } else {
-          emailService.submissionUnassigned(submission.form.id, response[0], req.query.selectedUserEmail, req.headers.referer);
-        }
+      const { formSubmissionId, userId } = req.query;
+      const permissions = req.body?.permissions;
+      const adding = permissions?.length > 0;
+
+      const { form } = await formService.read(formSubmissionId);
+      if (adding && form.enableTeamMemberDraftShare && !(await _isFormMember(req, form.id, { id: userId }))) {
+        throw new Problem(422, { detail: 'This draft can only be shared with members of the form.' });
+      }
+
+      const before = await service.getSubmissionUsers({ formSubmissionId, userId });
+      const response = await service.modifySubmissionUser(formSubmissionId, userId, permissions, req.currentUser);
+
+      // A removed user is only in `before`
+      const email = [...before, ...response].find((row) => row.userId === userId.toLowerCase())?.user?.email;
+      if (email) {
+        const notify = adding ? emailService.submissionAssigned : emailService.submissionUnassigned;
+        notify(form.id, { formSubmissionId }, email, req.headers.referer);
       }
       res.status(200).json(response);
     } catch (error) {
@@ -280,17 +292,7 @@ module.exports = {
       const { formId } = req.query;
       const email = typeof req.query.email === 'string' ? req.query.email : undefined;
 
-      // For tenanted forms with group assignments, validate against CSTAR groups.
-      // Returns null when the form has no groups → fall through to CHEFS team check.
-      if (formId && email) {
-        const groupCheck = await tenantService.isUserInFormGroups(req, formId, email);
-        if (groupCheck !== null) {
-          return res.status(200).json(groupCheck);
-        }
-      }
-
-      // Personal / classic CHEFS: check whether the user is a form team member.
-      const result = await service.isFormTeamMember(formId, email);
+      const result = !!(formId && email) && (await _isFormMember(req, formId, { email }));
       res.status(200).json(result);
     } catch (error) {
       next(error);

@@ -1,11 +1,13 @@
 const Problem = require('api-problem');
 const uuid = require('uuid');
-const { FormMigrationLog, FormRoleUser, FormSubmissionUser, User, UserFormAccess, UserSubmissions } = require('../common/models');
-const { Roles } = require('../common/constants');
+const { FormMigrationLog, FormRoleUser, FormSubmission, FormSubmissionUser, User, UserFormAccess, UserSubmissions } = require('../common/models');
+const { Permissions, Roles } = require('../common/constants');
 const { queryUtils } = require('../common/utils');
 const authService = require('../auth/service');
 const idpService = require('../../components/idpService');
 const log = require('../../components/log')(module.filename);
+
+const SHARED_PERMISSIONS = [Permissions.SUBMISSION_READ, Permissions.SUBMISSION_UPDATE];
 
 const _formUsersQuery = (params) => {
   params = queryUtils.defaultActiveOnly(params);
@@ -170,14 +172,15 @@ const service = {
   },
 
   /**
-   * Checks whether a user with the given email has a role on a form.
+   * Checks whether the user with the given id or email has a role on a form.
    */
-  isFormTeamMember: async (formId, email) => {
-    if (!formId || !email) return false;
+  isFormTeamMember: async (formId, { id, email }) => {
+    if (!formId || !(id || email)) return false;
 
     const member = await UserFormAccess.query()
       .modify('filterFormId', formId)
       .modify('filterActive', true)
+      .modify('filterUserId', id)
       .modify('filterEmailExact', email)
       .modify('filterByAccess', undefined, '*', undefined)
       .first();
@@ -234,35 +237,58 @@ const service = {
     }
   },
 
-  modifySubmissionUser: async (formSubmissionId, userId, body, currentUser) => {
-    if (!userId || !body.permissions) {
-      throw new Problem(422, 'User ID or permissions missing from request');
+  /**
+   * @function modifySubmissionUser
+   * Replaces the permissions a user holds on a draft. An empty list removes the user.
+   * @param {string} formSubmissionId The submission id
+   * @param {string} userId The id of the user to add, change or remove
+   * @param {string[]} permissions Any of submission_read and submission_update
+   * @param {object} currentUser The currently logged in user metadata
+   * @returns {Promise<object[]>} The users on the submission
+   */
+  modifySubmissionUser: async (formSubmissionId, userId, permissions, currentUser) => {
+    if (!uuid.validate(userId)) {
+      throw new Problem(422, { detail: 'A valid userId is required.' });
+    }
+    if (!Array.isArray(permissions) || !permissions.every((p) => SHARED_PERMISSIONS.includes(p))) {
+      throw new Problem(422, { detail: `permissions must be a list of ${SHARED_PERMISSIONS.join(', ')}.` });
+    }
+    if (permissions.length && userId.toLowerCase() === currentUser.id) {
+      throw new Problem(422, { detail: 'You cannot share a draft with yourself.' });
     }
 
     let trx;
     try {
       trx = await FormSubmissionUser.startTransaction();
-      // remove existing mappings for the user...
-      await FormSubmissionUser.query(trx).delete().where('formSubmissionId', formSubmissionId).where('userId', userId);
 
-      // create the batch and insert. So if permissions is empty it removes the user from the submission
-      if (Array.isArray(body.permissions) && body.permissions.length !== 0) {
-        // add ids and save them
-        const items = body.permissions.map((perm) => ({
+      // Holds off a submit until this commits
+      const draft = await FormSubmission.query(trx).select('id').findOne({ id: formSubmissionId, draft: true, deleted: false }).forUpdate();
+      if (!draft) {
+        throw new Problem(422, { detail: 'Sharing can only be changed on a draft.' });
+      }
+
+      const submitter = await FormSubmissionUser.query(trx).findOne({ formSubmissionId, userId, permission: Permissions.SUBMISSION_CREATE });
+      if (submitter) {
+        throw new Problem(422, { detail: "The submitter's permissions cannot be changed." });
+      }
+
+      await FormSubmissionUser.query(trx).delete().where({ formSubmissionId, userId });
+      if (permissions.length) {
+        const items = [...new Set(permissions)].map((permission) => ({
           id: uuid.v4(),
-          formSubmissionId: formSubmissionId,
-          userId: userId,
+          formSubmissionId,
+          userId,
           createdBy: currentUser.usernameIdp,
-          permission: perm,
+          permission,
         }));
-        if (items && items.length) await FormSubmissionUser.query(trx).insert(items);
+        await FormSubmissionUser.query(trx).insert(items);
       }
       await trx.commit();
-      return service.getSubmissionUsers({ formSubmissionId: formSubmissionId });
     } catch (err) {
       if (trx) await trx.rollback();
       throw err;
     }
+    return service.getSubmissionUsers({ formSubmissionId });
   },
   removeMultiUsers: async (formId, data) => {
     // create the batch and insert...

@@ -386,13 +386,13 @@ class TenantService {
    *
    * Looks up the target user's idpUserId from the CHEFS DB and then queries
    * CSTAR for their group memberships in the form's tenant using the caller's
-   * Bearer token. The caller holds FORM_READ so is at minimum a form admin.
+   * Bearer token.
    *
-   * @param {object} req         - Express request (headers used for CSTAR auth)
-   * @param {string} formId      - UUID of the form
-   * @param {string} targetEmail - Email address of the user to check
+   * @param {object} req    - Express request (headers used for CSTAR auth)
+   * @param {string} formId - UUID of the form
+   * @param {object} target - The user to check: { id } or { email }
    */
-  async isUserInFormGroups(req, formId, targetEmail) {
+  async isUserInFormGroups(req, formId, target) {
     const [formGroups, formTenant] = await Promise.all([FormGroup.query().where('formId', formId).select('groupId'), FormTenant.query().where('formId', formId).first()]);
 
     if (!formGroups.length) {
@@ -405,7 +405,7 @@ class TenantService {
     if (!formTenant) return null;
 
     try {
-      const targetUser = await User.query().where('email', targetEmail).first();
+      const targetUser = await User.query().where(target).first();
       if (!targetUser?.idpUserId) return false;
 
       // GET /tenants/:tenantId/users?groupIds=<csv> — no :ssoUserId in URL,

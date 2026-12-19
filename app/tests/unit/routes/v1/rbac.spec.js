@@ -315,7 +315,8 @@ describe(`${basePath}/submissions`, () => {
       service.modifySubmissionUser = jest.fn().mockReturnValue([]);
       emailService.submissionAssigned = jest.fn().mockReturnValue([]);
       emailService.submissionUnassigned = jest.fn().mockReturnValue([]);
-      submissionService.read = jest.fn().mockReturnValue([]);
+      submissionService.read = jest.fn().mockReturnValue({ form: {} });
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
 
       const response = await appRequest.put(path);
 
@@ -325,6 +326,7 @@ describe(`${basePath}/submissions`, () => {
 
     it('should handle 401', async () => {
       // mock an authentication/permission issue...
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
       service.modifySubmissionUser = jest.fn(() => {
         throw new Problem(401);
       });
@@ -337,6 +339,7 @@ describe(`${basePath}/submissions`, () => {
 
     it('should handle 500', async () => {
       // mock an unexpected error...
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
       service.modifySubmissionUser = jest.fn(() => {
         throw new Error();
       });

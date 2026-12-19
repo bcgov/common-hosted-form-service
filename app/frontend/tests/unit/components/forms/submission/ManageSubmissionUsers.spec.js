@@ -334,11 +334,29 @@ describe('ManageSubmissionUsers.vue', () => {
     // otherwise it should try to call modifyPermissions
     wrapper.vm.userSearchSelection = {
       id: 1,
+      email: 'john@email.com',
     };
     wrapper.vm.formSubmissionUsers = [];
     await wrapper.vm.addUser();
 
     expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledTimes(1);
+    expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledWith(
+      {
+        permissions: [
+          FormPermissions.SUBMISSION_UPDATE,
+          FormPermissions.SUBMISSION_READ,
+        ],
+      },
+      { formSubmissionId: SUBMISSION_ID, userId: 1 }
+    );
+
+    wrapper.vm.userToDelete = { id: 1, email: 'john@email.com' };
+    await wrapper.vm.modifyPermissions(1, []);
+
+    expect(setSubmissionUserPermissionsSpy).toHaveBeenLastCalledWith(
+      { permissions: [] },
+      { formSubmissionId: SUBMISSION_ID, userId: 1 }
+    );
   });
 
   it('modifyPermissions will give a success message depending on permissions length', async () => {

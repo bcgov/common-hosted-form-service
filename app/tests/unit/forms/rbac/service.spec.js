@@ -1,6 +1,6 @@
 const service = require('../../../../src/forms/rbac/service');
 const authService = require('../../../../src/forms/auth/service');
-const { FormMigrationLog, UserFormAccess } = require('../../../../src/forms/common/models');
+const { FormMigrationLog, FormSubmission, FormSubmissionUser, UserFormAccess } = require('../../../../src/forms/common/models');
 
 jest.mock('~/forms/common/models');
 
@@ -199,24 +199,110 @@ describe('isFormTeamMember', () => {
   });
 
   it.each([
-    [undefined, 'a@example.com'],
-    ['f', undefined],
-  ])('should be false without a form and email (%s, %s)', async (formId, email) => {
-    expect(await service.isFormTeamMember(formId, email)).toBe(false);
+    [undefined, { email: 'a@example.com' }],
+    ['f', { email: undefined }],
+    ['f', { id: undefined }],
+  ])('should be false without a form and user (%s, %j)', async (formId, target) => {
+    expect(await service.isFormTeamMember(formId, target)).toBe(false);
     expect(UserFormAccess.query).not.toBeCalled();
   });
 
   it('should match the whole email of a user with a role on an active form', async () => {
     builder.first.mockResolvedValue({ userId: 'u' });
 
-    expect(await service.isFormTeamMember('f', 'a@example.com')).toBe(true);
+    expect(await service.isFormTeamMember('f', { email: 'a@example.com' })).toBe(true);
     expect(builder.modify).toBeCalledWith('filterFormId', 'f');
     expect(builder.modify).toBeCalledWith('filterActive', true);
     expect(builder.modify).toBeCalledWith('filterEmailExact', 'a@example.com');
     expect(builder.modify).toBeCalledWith('filterByAccess', undefined, '*', undefined);
   });
 
+  it('should match a user by id', async () => {
+    builder.first.mockResolvedValue({ userId: 'u' });
+
+    expect(await service.isFormTeamMember('f', { id: 'u' })).toBe(true);
+    expect(builder.modify).toBeCalledWith('filterUserId', 'u');
+  });
+
   it('should be false when no user matches', async () => {
-    expect(await service.isFormTeamMember('f', 'a@example.com')).toBe(false);
+    expect(await service.isFormTeamMember('f', { email: 'a@example.com' })).toBe(false);
+  });
+});
+
+// The database rules are covered by tests/integration/forms/submissionSharing.spec.js
+describe('modifySubmissionUser', () => {
+  const submissionId = '11111111-1111-4111-8111-111111111111';
+  const userId = 'abcdefab-1111-4111-8111-222222222222';
+  const currentUser = { id: 'abcdefab-1111-4111-8111-333333333333', usernameIdp: 'me@idir' };
+  const trx = { commit: jest.fn(), rollback: jest.fn() };
+  let draft;
+  let submitter;
+  let findDraft;
+  let rows;
+
+  beforeEach(() => {
+    trx.commit.mockReset();
+    trx.rollback.mockReset();
+    draft = { id: submissionId };
+    submitter = undefined;
+    findDraft = jest.fn().mockReturnValue({ forUpdate: jest.fn(async () => draft) });
+    FormSubmission.query = jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ findOne: findDraft }) });
+    rows = { findOne: jest.fn(async () => submitter), delete: jest.fn().mockReturnThis(), where: jest.fn().mockResolvedValue(1), insert: jest.fn().mockResolvedValue([]) };
+    FormSubmissionUser.startTransaction = jest.fn().mockResolvedValue(trx);
+    FormSubmissionUser.query = jest.fn().mockReturnValue(rows);
+    jest.spyOn(service, 'getSubmissionUsers').mockResolvedValue(['users']);
+  });
+
+  it.each([
+    ['no user', undefined, ['submission_read']],
+    ['a user id that is not a uuid', 'nope', ['submission_read']],
+    ['no permissions', userId, undefined],
+    ['permissions that are not a list', userId, 'submission_read'],
+    ['an unknown permission', userId, ['submission_read', 'nope']],
+    ['another submission permission', userId, ['submission_read', 'submission_delete']],
+    ['the submitter permission', userId, ['submission_create']],
+    ['the caller', currentUser.id, ['submission_read']],
+    ['the caller in any case', currentUser.id.toUpperCase(), ['submission_read']],
+  ])('should refuse %s', async (_name, target, permissions) => {
+    await expect(service.modifySubmissionUser(submissionId, target, permissions, currentUser)).rejects.toMatchObject({ status: 422 });
+
+    expect(FormSubmissionUser.startTransaction).not.toBeCalled();
+  });
+
+  it.each([
+    ['a submission that is not a draft', () => (draft = undefined)],
+    ['the submitter', () => (submitter = { userId })],
+  ])('should refuse %s and change nothing', async (_name, setup) => {
+    setup();
+
+    await expect(service.modifySubmissionUser(submissionId, userId, [], currentUser)).rejects.toMatchObject({ status: 422 });
+
+    expect(rows.delete).not.toBeCalled();
+    expect(rows.insert).not.toBeCalled();
+    expect(trx.commit).not.toBeCalled();
+    expect(trx.rollback).toBeCalledTimes(1);
+  });
+
+  it('should replace the permissions, once each', async () => {
+    const result = await service.modifySubmissionUser(submissionId, userId, ['submission_update', 'submission_read', 'submission_read'], currentUser);
+
+    expect(result).toEqual(['users']);
+    expect(findDraft).toBeCalledWith({ id: submissionId, draft: true, deleted: false });
+    expect(rows.where).toBeCalledWith({ formSubmissionId: submissionId, userId });
+    expect(rows.insert).toBeCalledWith(
+      ['submission_update', 'submission_read'].map((permission) => ({ id: expect.any(String), formSubmissionId: submissionId, userId, createdBy: 'me@idir', permission }))
+    );
+    expect(trx.commit).toBeCalledTimes(1);
+  });
+
+  it.each([
+    ['another user', userId],
+    ['the caller', currentUser.id],
+  ])('should remove %s', async (_name, target) => {
+    await service.modifySubmissionUser(submissionId, target, [], currentUser);
+
+    expect(rows.where).toBeCalledWith({ formSubmissionId: submissionId, userId: target });
+    expect(rows.insert).not.toBeCalled();
+    expect(trx.commit).toBeCalledTimes(1);
   });
 });
