@@ -1889,6 +1889,7 @@ describe('createSubmission', () => {
     await expect(service.createSubmission('123', { draft: true, submission: { data: {} } }, currentUser, { dedupKey: 'key' })).rejects.toMatchObject({
       status: 403,
       detail: 'This form does not allow saving drafts.',
+      code: 'DRAFTS_DISABLED',
     });
 
     expect(FormSubmission.startTransaction).not.toHaveBeenCalled();

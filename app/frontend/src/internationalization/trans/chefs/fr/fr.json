@@ -1716,6 +1716,7 @@
     "statusSyncing": "Synchronisation…",
     "pendingFailedAuth": "Votre session a expiré. Rétablissez la connexion et connectez-vous pour réessayer.",
     "pendingFailedPermission": "Vous n'avez plus l'autorisation de soumettre ce formulaire. Supprimer ?",
+    "pendingFailedDraftsDisabled": "Ce formulaire n'accepte plus les brouillons. Ouvrez ce brouillon pour copier vos réponses, puis supprimez-le.",
     "pendingFailedIdentityMismatch": "Cette soumission a été enregistrée par un autre compte sur cet appareil. Supprimez-la ou connectez-vous avec le compte d'origine.",
     "pendingFailedVersionGone": "Cette version du formulaire n'est plus disponible. La soumission ne peut pas être envoyée.",
     "pendingFailedValidation": "Le serveur a rejeté cette soumission. Supprimer ?",

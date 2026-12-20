@@ -85,7 +85,7 @@ describe('POST /forms/:formId/versions/:formVersionId/submissions', () => {
     const response = await bearer(create(forms.off, true));
 
     expect(response.status).toBe(403);
-    expect(response.body.detail).toBe('This form does not allow saving drafts.');
+    expect(response.body).toMatchObject({ detail: 'This form does not allow saving drafts.', code: 'DRAFTS_DISABLED' });
     expect(await rowsOf(forms.off)).toEqual([]);
   });
 
@@ -95,7 +95,7 @@ describe('POST /forms/:formId/versions/:formVersionId/submissions', () => {
     const response = await bearer(create(forms.off, true, { queuedAt: new Date().toISOString() })).set('Dedup-Key', uuid.v4());
 
     expect(response.status).toBe(403);
-    expect(response.body.detail).toBe('This form does not allow saving drafts.');
+    expect(response.body).toMatchObject({ detail: 'This form does not allow saving drafts.', code: 'DRAFTS_DISABLED' });
     expect(await rowsOf(forms.off)).toEqual([]);
   });
 

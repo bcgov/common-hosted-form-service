@@ -989,7 +989,7 @@ const service = {
   },
   _checkDraftAllowed: (form, data) => {
     if (data.draft && !form.enableSubmitterDraft) {
-      throw new Problem(403, { detail: 'This form does not allow saving drafts.' });
+      throw new Problem(403, { detail: 'This form does not allow saving drafts.', code: 'DRAFTS_DISABLED' });
     }
   },
   createSubmission: async (formVersionId, data, currentUser, options = {}) => {

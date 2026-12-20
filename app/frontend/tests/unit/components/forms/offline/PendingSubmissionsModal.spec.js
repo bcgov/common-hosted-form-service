@@ -18,6 +18,7 @@ vi.mock('~/offline/queue', () => ({
     SYNCING: 'syncing',
     FAILED_AUTH: 'failed-auth',
     FAILED_PERMISSION: 'failed-permission',
+    FAILED_DRAFTS_DISABLED: 'failed-drafts-disabled',
     FAILED_IDENTITY_MISMATCH: 'failed-identity-mismatch',
     FAILED_VERSION_GONE: 'failed-version-gone',
     FAILED_VALIDATION: 'failed-validation',
@@ -129,6 +130,18 @@ describe('PendingSubmissionsModal.vue', () => {
     expect(editBtns[0].attributes('disabled')).toBeUndefined();
     expect(editBtns[1].attributes('disabled')).toBeDefined();
     expect(editBtns[2].attributes('disabled')).toBeUndefined();
+  });
+
+  it.each([
+    ['failed-drafts-disabled', 'pendingFailedDraftsDisabled'],
+    ['failed-permission', 'pendingFailedPermission'],
+  ])('labels a %s entry and leaves it open to edit', async (status, key) => {
+    queueMocks.entries.value = [{ ...queueMocks.entries.value[2], status }];
+    const wrapper = mountModal();
+    await flushPromises();
+
+    expect(wrapper.find('.pending-row-meta').text()).toContain(`trans.offlineSubmission.${key}`);
+    expect(wrapper.find('[data-test="pending-edit"]').attributes('disabled')).toBeUndefined();
   });
 
   it('shows the user note verbatim when present, and never renders the entry UUID', async () => {

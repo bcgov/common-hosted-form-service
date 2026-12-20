@@ -15,6 +15,7 @@ export const QueueStatus = Object.freeze({
   FAILED_VALIDATION: 'failed-validation',
   FAILED_AUTH: 'failed-auth',
   FAILED_PERMISSION: 'failed-permission',
+  FAILED_DRAFTS_DISABLED: 'failed-drafts-disabled',
   FAILED_IDENTITY_MISMATCH: 'failed-identity-mismatch',
   FAILED_VERSION_GONE: 'failed-version-gone',
 });
@@ -27,6 +28,11 @@ const STATUS_TO_FAILED = {
   404: QueueStatus.FAILED_VERSION_GONE,
   409: QueueStatus.FAILED_IDENTITY_MISMATCH,
   422: QueueStatus.FAILED_VALIDATION,
+};
+
+// Codes in a refusal that have their own queue status.
+const CODE_TO_FAILED = {
+  DRAFTS_DISABLED: QueueStatus.FAILED_DRAFTS_DISABLED,
 };
 
 const entries = ref([]);
@@ -330,7 +336,8 @@ async function flush(httpPost, onProgress, onEntryFailed, onStart, isDeferred) {
           await persist();
           continue;
         }
-        const failedStatus = STATUS_TO_FAILED[status];
+        const failedStatus =
+          CODE_TO_FAILED[err?.response?.data?.code] || STATUS_TO_FAILED[status];
         if (!failedStatus) {
           return pause(entry, i, null, err);
         }

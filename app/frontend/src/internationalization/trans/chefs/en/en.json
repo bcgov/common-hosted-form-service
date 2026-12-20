@@ -1786,6 +1786,7 @@
     "statusSyncing": "Syncing…",
     "pendingFailedAuth": "Sign-in expired. Reconnect and sign in to retry.",
     "pendingFailedPermission": "You no longer have permission to submit to this form. Discard?",
+    "pendingFailedDraftsDisabled": "This form no longer accepts drafts. Open this draft to copy your answers, then discard it.",
     "pendingFailedIdentityMismatch": "This submission was saved by another account on this device. Discard or sign in as the original user.",
     "pendingFailedVersionGone": "This form version is no longer available. The submission cannot be sent.",
     "pendingFailedValidation": "The server rejected this submission. Discard?",
