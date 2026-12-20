@@ -21,13 +21,14 @@ const approved = { id: 'approved', formId: 'form', endpointUrl: 'https://example
 
 const mockMinistry = (ministry) => jest.spyOn(Form, 'query').mockReturnValueOnce({ findById: jest.fn().mockResolvedValue({ ministry }) });
 
-// Records the queries. The first finds the given records.
-const captureQueries = (submitted = []) => {
+// Records the queries, which resolve to the given results in turn.
+const captureQueries = (...results) => {
   const builders = [];
   const query = ExternalAPI.query.bind(ExternalAPI);
   jest.spyOn(ExternalAPI, 'query').mockImplementation((trx) => {
     const builder = query(trx);
-    builder.execute = jest.fn().mockResolvedValue(builders.length ? 0 : submitted);
+    const result = results[builders.length];
+    builder.execute = result instanceof Error ? jest.fn().mockRejectedValue(result) : jest.fn().mockResolvedValue(result);
     builders.push(builder);
     return builder;
   });
@@ -42,23 +43,53 @@ const toSQL = (builder) => {
 describe('_approveMany', () => {
   it('approves the submitted records of the ministry within the url', async () => {
     mockMinistry('CITZ');
-    const builders = captureQueries([
-      { id: 'same', endpointUrl: 'https://example.gov.bc.ca/api' },
-      { id: 'below', endpointUrl: 'https://example.gov.bc.ca/api/items' },
-      { id: 'above', endpointUrl: 'https://example.gov.bc.ca/' },
-      { id: 'beside', endpointUrl: 'https://example.gov.bc.ca/apis' },
-      { id: 'token', endpointUrl: 'https://example.gov.bc.ca/api', allowSendUserToken: true },
-    ]);
+    const same = { id: 'same', endpointUrl: 'https://example.gov.bc.ca/api' };
+    const below = { id: 'below', endpointUrl: 'https://example.gov.bc.ca/api/items' };
+    const builders = captureQueries(
+      [
+        same,
+        below,
+        { id: 'above', endpointUrl: 'https://example.gov.bc.ca/' },
+        { id: 'beside', endpointUrl: 'https://example.gov.bc.ca/apis' },
+        { id: 'token', endpointUrl: 'https://example.gov.bc.ca/api', allowSendUserToken: true },
+      ],
+      [same, below],
+      2
+    );
 
-    await service._approveMany(approved);
+    await service._approveMany(approved, knex);
 
     expect(builders.map(toSQL)).toEqual([
       {
-        sql: 'select "external_api".* from "external_api" where "formId" in (select "id" from "form" where "ministry" = ?) and "code" = ? for update skip locked',
+        sql: 'select "external_api".* from "external_api" where "formId" in (select "id" from "form" where "ministry" = ?) and "code" = ?',
         bindings: ['CITZ', ExternalAPIStatuses.SUBMITTED],
+      },
+      {
+        sql: 'select "external_api".* from "external_api" where "id" in (?, ?) and "code" = ? for update skip locked',
+        bindings: ['same', 'below', ExternalAPIStatuses.SUBMITTED],
       },
       { sql: 'update "external_api" set "code" = ? where "id" in (?, ?)', bindings: [ExternalAPIStatuses.APPROVED, 'same', 'below'] },
     ]);
+    expect(ExternalAPI.query.mock.calls).toEqual([[knex], [knex], [knex]]);
+    expect(Form.query.mock.calls).toEqual([[knex], [knex]]);
+  });
+
+  it('checks the records again once they are locked', async () => {
+    mockMinistry('CITZ');
+    const found = ['kept', 'moved', 'token', 'taken'].map((id) => ({ id, endpointUrl: 'https://example.gov.bc.ca/api' }));
+    const locked = [found[0], { ...found[1], endpointUrl: 'https://example.gov.bc.ca/other' }, { ...found[2], allowSendUserToken: true }];
+    const builders = captureQueries(found, locked, 1);
+
+    await service._approveMany(approved, knex);
+
+    expect(toSQL(builders[2]).bindings).toEqual([ExternalAPIStatuses.APPROVED, 'kept']);
+  });
+
+  it('passes on an error from the update', async () => {
+    mockMinistry('CITZ');
+    captureQueries([], [], new Error('SQL Error'));
+
+    await expect(service._approveMany(approved, knex)).rejects.toThrow('SQL Error');
   });
 
   it.each(['', null, 'C', 'citz', 'CITZ1', 'ABCDEF'])('approves no other endpoints for ministry %p', async (ministry) => {

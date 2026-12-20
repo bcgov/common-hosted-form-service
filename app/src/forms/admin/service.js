@@ -269,13 +269,12 @@ const service = {
     if (!MINISTRY.test(ministry)) {
       return;
     }
-    const submitted = await ExternalAPI.query(trx)
-      .whereIn('formId', Form.query(trx).select('id').where('ministry', ministry))
-      .where('code', ExternalAPIStatuses.SUBMITTED)
-      .forUpdate()
-      .skipLocked();
-    const ids = submitted.filter((api) => !api.allowSendUserToken && isUrlWithin(externalAPI.endpointUrl, api.endpointUrl)).map((api) => api.id);
-    await ExternalAPI.query(trx).patch({ code: ExternalAPIStatuses.APPROVED }).whereIn('id', ids);
+    const idsToApprove = (records) => records.filter((api) => !api.allowSendUserToken && isUrlWithin(externalAPI.endpointUrl, api.endpointUrl)).map((api) => api.id);
+
+    const submitted = await ExternalAPI.query(trx).whereIn('formId', Form.query(trx).select('id').where('ministry', ministry)).where('code', ExternalAPIStatuses.SUBMITTED);
+    // Only the matching records are locked, and they are checked again once locked.
+    const locked = await ExternalAPI.query(trx).whereIn('id', idsToApprove(submitted)).where('code', ExternalAPIStatuses.SUBMITTED).forUpdate().skipLocked();
+    await ExternalAPI.query(trx).patch({ code: ExternalAPIStatuses.APPROVED }).whereIn('id', idsToApprove(locked));
   },
 
   /**

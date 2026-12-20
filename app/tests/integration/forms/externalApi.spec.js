@@ -4,6 +4,7 @@ const uuid = require('uuid');
 
 const { connect, newTag, insertForm, insertUser, removeRows } = require('../common/dbFixture');
 const jwtService = require('../../../src/components/jwtService');
+const adminService = require('../../../src/forms/admin/service');
 const { errorHandler } = require('../../../src/forms/common/middleware');
 
 //
@@ -322,6 +323,36 @@ describe('PUT /admin/externalAPIs/:externalApiId', () => {
     expect(response.status).toBe(200);
     expect(await codeOf(api)).toBe('APPROVED');
     expect(await codeOf(busy)).toBe('SUBMITTED');
+  });
+
+  it('approves the records of each url when two approvals overlap', async () => {
+    const otherUrl = `${baseUrl}/other`;
+    const [first, second] = [await insertApi(forms.own), await insertApi(forms.own, { name: 'second', endpointUrl: otherUrl })];
+    const [firstMatch, secondMatch] = [await insertApi(forms.peer), await insertApi(forms.peer, { name: 'second', endpointUrl: otherUrl })];
+
+    // The first approval is held open after it has approved its matches.
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    let reached;
+    const approving = new Promise((resolve) => (reached = resolve));
+    const approveMany = adminService._approveMany;
+    jest.spyOn(adminService, '_approveMany').mockImplementationOnce(async (...args) => {
+      await approveMany(...args);
+      reached();
+      await held;
+    });
+    const firstResponse = approve(first.id, { endpointUrl: first.endpointUrl }).then((response) => response);
+    let secondResponse;
+    try {
+      await approving;
+      secondResponse = await approve(second.id, { endpointUrl: otherUrl }).timeout(10000);
+    } finally {
+      release();
+    }
+
+    expect(secondResponse.status).toBe(200);
+    expect((await firstResponse).status).toBe(200);
+    for (const api of [first, firstMatch, second, secondMatch]) expect(await codeOf(api)).toBe('APPROVED');
   });
 
   it('answers 404 for a record that does not exist', async () => {
