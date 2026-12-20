@@ -8,7 +8,7 @@ const idpService = require('../../components/idpService');
 // Other users search by whole email or username. An identity provider can have
 // its own rules for who searches it.
 const COMMON_TERMS = ['email', 'username'];
-const IDIR_TERMS = ['search', 'fullName', 'firstName', 'lastName', 'idpUserId'];
+const IDIR_TERMS = new Set(['search', 'fullName', 'firstName', 'lastName', 'idpUserId']);
 const SEARCH_TERMS = [...COMMON_TERMS, ...IDIR_TERMS];
 const SEARCH_PARAMS = ['idpCode', 'stale', ...SEARCH_TERMS];
 const MIN_TERM_LENGTH = 3;
@@ -45,7 +45,7 @@ const service = {
     }
 
     const exactOnly = !IdirCodes.includes(currentUser?.idp);
-    if (exactOnly && terms.some((key) => IDIR_TERMS.includes(key))) {
+    if (exactOnly && terms.some((key) => IDIR_TERMS.has(key))) {
       throw new Problem(422, { detail: 'Search by an exact email or username.' });
     }
 

@@ -18,7 +18,7 @@ const inArrayFilter = (column, values) => {
 };
 
 // Escapes the LIKE wildcards in a value so it matches literally.
-const escapeLike = (value) => String(value).replaceAll(/[\\%_]/g, '\\$&');
+const escapeLike = (value) => String(value).replaceAll(/[\\%_]/g, String.raw`\$&`);
 
 // Pattern that matches values containing `value`.
 const likeContains = (value) => `%${escapeLike(value)}%`;

@@ -262,8 +262,8 @@ watch(locale, () => {
   reRenderFormIo.value += 1;
 });
 
-watch(online, (isOnline) => {
-  if (isOnline) setProxyHeaders();
+watch(online, async (isOnline) => {
+  if (isOnline) await setProxyHeaders();
 });
 
 let proxyHeadersTimer;
