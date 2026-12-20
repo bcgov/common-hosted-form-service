@@ -368,11 +368,34 @@ describe('modifySubmissionUser', () => {
 
     expect(result).toEqual(['users']);
     expect(findDraft).toBeCalledWith({ id: submissionId, draft: true, deleted: false });
+    expect(rows.findOne).toBeCalledWith({ formSubmissionId: submissionId, userId, permission: 'submission_create' });
     expect(rows.where).toBeCalledWith({ formSubmissionId: submissionId, userId });
+    expect(FormSubmission.query.mock.calls).toEqual([[trx]]);
+    expect(FormSubmissionUser.query.mock.calls).toEqual([[trx], [trx], [trx]]);
     expect(rows.insert).toBeCalledWith(
       ['submission_update', 'submission_read'].map((permission) => ({ id: expect.any(String), formSubmissionId: submissionId, userId, createdBy: 'me@idir', permission }))
     );
     expect(trx.commit).toBeCalledTimes(1);
+  });
+
+  it.each([
+    ['delete', () => rows.where.mockRejectedValue(new Error('SQL Error'))],
+    ['insert', () => rows.insert.mockRejectedValue(new Error('SQL Error'))],
+  ])('should roll back when the %s fails', async (_name, setup) => {
+    setup();
+
+    await expect(service.modifySubmissionUser(submissionId, userId, ['submission_read'], currentUser)).rejects.toThrow('SQL Error');
+
+    expect(trx.commit).not.toBeCalled();
+    expect(trx.rollback).toBeCalledTimes(1);
+  });
+
+  it('should pass on an error from the commit', async () => {
+    trx.commit.mockRejectedValue(new Error('SQL Error'));
+
+    await expect(service.modifySubmissionUser(submissionId, userId, [], currentUser)).rejects.toThrow('SQL Error');
+
+    expect(service.getSubmissionUsers).not.toBeCalled();
   });
 
   it.each([

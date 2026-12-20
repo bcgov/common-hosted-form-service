@@ -2052,18 +2052,26 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/EmailMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
-          description: The address is not valid for this form
+          description: The request is not valid, or the form does not accept the address
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '429':
           description: Too many receipt requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
           headers:
             RateLimit:
               $ref: '#/components/headers/RateLimit'
@@ -2249,13 +2257,13 @@ paths:
 
         #### Common Document Generation Service (CDOGS)
 
-        This endpoint is a passthrough to CDOGS. Instead of using *BasicAuth* to
+        This endpoint calls CDOGS. Instead of using *BasicAuth* to
         call this endpoint, it is highly recommended that you [directly call
         CDOGS](https://bcgov.github.io/common-service-showcase/services/cdogs.html).
         Benefits of calling CDOGS directly from your application:
           - avoid CHEFS API rate limiting restrictions
           - avoid CHEFS API timeout restrictions (for large documents)
-          - better performance (direct call instead of passthrough)
+          - better performance
           - ability to use the CDOGS template cache
           - direct support from the CDOGS team for your specific Client ID
       operationId: templateIdSubmissionIdRender
@@ -2324,13 +2332,13 @@ paths:
 
         #### Common Document Generation Service (CDOGS)
 
-        This endpoint is a passthrough to CDOGS. Instead of using *BasicAuth* to
+        This endpoint calls CDOGS. Instead of using *BasicAuth* to
         call this endpoint, it is highly recommended that you [directly call
         CDOGS](https://bcgov.github.io/common-service-showcase/services/cdogs.html).
         Benefits of calling CDOGS directly from your application:
           - avoid CHEFS API rate limiting restrictions
           - avoid CHEFS API timeout restrictions (for large documents)
-          - better performance (direct call instead of passthrough)
+          - better performance
           - ability to use the CDOGS template cache
           - direct support from the CDOGS team for your specific Client ID
       operationId: templateObjectSubmissionIdRender
@@ -2909,7 +2917,7 @@ paths:
   /rbac/forms:
     get:
       summary: Get a list of users and roles for a form
-      description: Lists users with a role on the form, limited to those with any of the given roles or permissions.
+      description: Lists users with a role on the form, limited to those with any of the given roles or permissions. For a tenant form, lists the tenant or group users and ignores the filters.
       operationId: getFormUsers
       tags:
         - RBAC
@@ -3038,6 +3046,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3139,12 +3149,20 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccessSubmission'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
-          $ref: '#/components/responses/UnprocessableEntity'
+          description: The change is not valid for this draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -3296,6 +3314,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3578,8 +3598,8 @@ paths:
                 $ref: '#/components/schemas/Error'
   /users:
     get:
-      summary: Get a list of users and their roles
-      description: Requires idpCode and a search term of at least 3 characters, and returns at most 50 users. IDIR users can search by name or partial value; other users search by exact email or username.
+      summary: Search users
+      description: Requires idpCode and at least one search term, and returns at most 50 users. Each term has at least 3 characters. IDIR users can search by name or part of a value, except for BCeID users. All other searches need a whole email or username.
       operationId: listUsers
       tags:
         - User
@@ -3638,31 +3658,17 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    id:
-                      type: string
-                      description: ID of the user
-                      example: 5dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
-                    username:
-                      type: string
-                      description: Username of this user
-                      example: jsmith
-                    fullName:
-                      type: string
-                      example: Jane Smith
-                    email:
-                      type: string
-                      example: jsmith@gov.bc.ca
-                    idpCode:
-                      type: string
-                      example: idir
+                  $ref: '#/components/schemas/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          $ref: '#/components/responses/UnprocessableEntity'
+          description: The search is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4499,12 +4505,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExternalApi'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          $ref: '#/components/responses/UnprocessableEntity'
+          description: The settings are not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4550,8 +4562,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
-          $ref: '#/components/responses/UnprocessableEntity'
+          description: The settings are not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4605,6 +4623,7 @@ paths:
       parameters:
         - in: header
           name: X-CHEFS-PROXY-DATA
+          description: The value from /proxy/headers. It is accepted for 24 hours.
           schema:
             type: string
             format: hex
@@ -4654,6 +4673,13 @@ paths:
         - BearerAuth: []
       tags:
         - ExternalApi
+      parameters:
+        - in: header
+          name: X-Submission-Token
+          description: Gives access to the submission in the body when not signed in
+          schema:
+            type: string
+          required: false
       requestBody:
         required: true
         content:
@@ -4781,10 +4807,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminExternalApi'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
@@ -4869,7 +4899,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          $ref: '#/components/responses/UnprocessableEntity'
+          description: The search is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -5013,8 +5047,8 @@ components:
           type: string
           format: url
           description: >-
-            Endpoint URL of the External API - the api to call. An approval must
-            send the saved value.
+            Endpoint URL of the External API - the api to call. Must match the
+            saved value when the status is or becomes APPROVED.
           example: https://bcreg.com/v1/lookup
         code:
           type: string
@@ -5430,7 +5464,9 @@ components:
           description: True, send an API Key to External API Endpoint
         apiKeyHeader:
           type: string
-          description: Name of API Key header
+          description: >-
+            Name of API Key header. Names that the connection, a proxy or CHEFS
+            uses are reserved, such as Host, X-FORWARDED-* and X-CHEFS-*.
           example: X-API-KEY
         apiKey:
           type: string
@@ -5443,7 +5479,9 @@ components:
           description: True, send the user's token in headers to External API
         userTokenHeader:
           type: string
-          description: Name of header for sending the user token
+          description: >-
+            Name of header for sending the user token. Has the same limits as
+            apiKeyHeader.
         userTokenBearer:
           type: boolean
           description: When true, send user token as a Bearer token
@@ -6394,10 +6432,10 @@ components:
       properties:
         formId:
           type: string
-          description: Id of the form (required when no submissionId)
+          description: Id of the form, when there is no submissionId
         versionId:
           type: string
-          description: Id of the form version (required when no submissionId)
+          description: Id of the form version, when there is no submissionId (optional)
         submissionId:
           type: string
           description: Id of the submission (optional) if submissionId provided, then formId and versionId are ignored
@@ -6630,6 +6668,10 @@ components:
                 The desired file type of the generated document. If not
                 supplied, will use the original contentFileType.
               example: pdf
+            overwrite:
+              type: boolean
+              description: Replace an existing copy of the template
+              example: true
             reportName:
               type: string
               description: >-
@@ -6869,10 +6911,30 @@ components:
           items:
             type: string
         user:
-          $ref: '#/components/schemas/User'
+          $ref: '#/components/schemas/UserProfile'
         userId:
           type: string
           example: 7dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          description: ID of the user
+          example: 5dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
+        username:
+          type: string
+          description: Username of this user
+          example: jsmith
+        fullName:
+          type: string
+          example: Jane Smith
+        email:
+          type: string
+          example: jsmith@gov.bc.ca
+        idpCode:
+          type: string
+          example: idir
     UserForm:
       type: object
       properties:
@@ -7135,7 +7197,7 @@ components:
                 type: string
               code:
                 type: string
-                description: TURNSTILE_REQUIRED when proof is missing, expired, or spent for a protected write.
+                description: TURNSTILE_REQUIRED when proof is missing, expired, or spent for a protected write. DRAFTS_DISABLED when the form does not allow drafts.
           examples:
             turnstileRequired:
               value:

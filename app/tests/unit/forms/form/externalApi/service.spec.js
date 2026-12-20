@@ -181,6 +181,16 @@ describe('_approveKnownUrl', () => {
     expect(MockModel.where).toBeCalledWith('id', record.id);
     expect(Form.query).toBeCalledWith(trx);
     expect(AdminExternalAPI.query).toBeCalledWith(trx);
+    expect(MockModel.query.mock.calls).toEqual([[trx], [trx]]);
+  });
+
+  it('passes on an error from the update', async () => {
+    setup();
+    MockModel.where = jest.fn().mockRejectedValueOnce(new Error('SQL Error'));
+
+    await expect(service._approveKnownUrl(record.id, trx)).rejects.toThrow('SQL Error');
+
+    MockModel.where = jest.fn().mockReturnThis();
   });
 
   it.each(['', null, 'citz', 'ABCDEF'])('looks at the records of the form for ministry %p', async (ministry) => {
@@ -265,7 +275,17 @@ describe('createExternalAPI', () => {
     const { id } = MockModel.insert.mock.calls[0][0];
     expect(id).not.toBe(validData.id);
     expect(MockModel.findById).toHaveBeenLastCalledWith(id);
-    expect(service._approveKnownUrl).toBeCalledWith(id, expect.anything());
+    expect(service._approveKnownUrl).toBeCalledWith(id, MockTransaction);
+    expect(MockModel.query.mock.calls).toEqual([[MockTransaction], []]);
+  });
+
+  it('rolls back when the approval check fails', async () => {
+    jest.spyOn(service, '_approveKnownUrl').mockRejectedValue(new Error('SQL Error'));
+
+    await expect(service.createExternalAPI(validData.formId, validData, user)).rejects.toThrow('SQL Error');
+
+    expect(MockTransaction.rollback).toBeCalledTimes(1);
+    expect(MockTransaction.commit).not.toBeCalled();
   });
 
   it('should raise errors', async () => {
@@ -330,7 +350,8 @@ describe('updateExternalAPI', () => {
       userTokenBearer: validData.userTokenBearer,
       sendUserInfo: validData.sendUserInfo,
     });
-    expect(service._approveKnownUrl).toBeCalledWith(validData.id, expect.anything());
+    expect(service._approveKnownUrl).toBeCalledWith(validData.id, MockTransaction);
+    expect(MockModel.query.mock.calls).toEqual([[MockTransaction], [MockTransaction], []]);
     expect(MockModel.findById).toHaveBeenLastCalledWith(validData.id);
   });
 
@@ -456,6 +477,14 @@ describe('updateExternalAPI', () => {
     it('should raise errors', async () => {
       MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
       MockModel.update = jest.fn().mockRejectedValueOnce(new Error('SQL Error'));
+      await expect(service.updateExternalAPI(validData.formId, validData.id, validData, user)).rejects.toThrow('SQL Error');
+      expectRollback();
+    });
+
+    it('rolls back when the approval check fails', async () => {
+      jest.spyOn(service, '_approveKnownUrl').mockRejectedValue(new Error('SQL Error'));
+      MockModel.update = jest.fn().mockReturnThis();
+      MockModel.throwIfNotFound = jest.fn().mockResolvedValueOnce({ ...validData });
       await expect(service.updateExternalAPI(validData.formId, validData.id, validData, user)).rejects.toThrow('SQL Error');
       expectRollback();
     });

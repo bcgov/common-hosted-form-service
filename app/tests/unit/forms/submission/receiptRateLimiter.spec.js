@@ -1,6 +1,9 @@
 const express = require('express');
 const request = require('supertest');
 
+const environmentConfig = require('../../../../config/custom-environment-variables.json');
+const defaultConfig = require('../../../../config/default.json');
+
 //
 // The limiter reads its settings when the module loads, so these tests load a
 // fresh copy with test settings layered over the real config.
@@ -44,6 +47,21 @@ const post = (agent, address, user) => {
   const req = agent.post('/').set('X-Forwarded-For', address);
   return user ? req.set('X-User', user) : req;
 };
+
+describe('receipt limit settings', () => {
+  it('should have the default values in the config', () => {
+    expect(defaultConfig.server.rateLimit.receipt).toEqual({ windowMs: '600000', limit: '20', dailyWindowMs: '86400000', dailyLimit: '100' });
+  });
+
+  it('should each have an environment variable', () => {
+    expect(environmentConfig.server.rateLimit.receipt).toEqual({
+      windowMs: 'SERVER_RATELIMIT_RECEIPT_WINDOWMS',
+      limit: 'SERVER_RATELIMIT_RECEIPT_LIMIT',
+      dailyWindowMs: 'SERVER_RATELIMIT_RECEIPT_DAILYWINDOWMS',
+      dailyLimit: 'SERVER_RATELIMIT_RECEIPT_DAILYLIMIT',
+    });
+  });
+});
 
 describe('receiptRateLimiter', () => {
   it('should count signed-in requests by user', async () => {

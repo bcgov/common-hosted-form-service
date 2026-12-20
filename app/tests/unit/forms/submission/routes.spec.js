@@ -213,12 +213,18 @@ describe(`${basePath}/:formSubmissionId/email`, () => {
       res.sendStatus(200);
     });
     const statuses = [];
-    for (let i = 0; i < 21; i += 1) statuses.push((await appRequest.post(path)).status);
+    for (let i = 0; i < 21; i += 1) {
+      // Counted by user, so the other tests keep their own count.
+      userAccess.currentUser.mockImplementationOnce((req, _res, next) => {
+        req.currentUser = { id: 'limited', idpUserId: 'limited' };
+        next();
+      });
+      statuses.push((await appRequest.post(path)).status);
+    }
 
-    const allowed = statuses.filter((status) => status === 200).length;
-    expect(statuses[20]).toBe(429);
-    expect(controller.email).toBeCalledTimes(allowed);
-    expect(hasSubmissionPermissionsMock).toBeCalledTimes(allowed);
+    expect(statuses).toEqual([...new Array(20).fill(200), 429]);
+    expect(controller.email).toBeCalledTimes(20);
+    expect(hasSubmissionPermissionsMock).toBeCalledTimes(20);
   });
 });
 

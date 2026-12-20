@@ -160,7 +160,8 @@ describe('Admin service', () => {
       expect(MockModel.forUpdate).toBeCalledTimes(1);
       expect(MockModel.patchAndFetchById).toBeCalledTimes(1);
       expect(MockModel.patchAndFetchById).toBeCalledWith('id', { updatedBy: 'ADMIN', code: 'APPROVED', allowSendUserToken: true });
-      expect(service._approveMany).toBeCalledWith(existing, expect.anything());
+      expect(service._approveMany).toBeCalledWith(existing, MockTransaction);
+      expect(MockModel.query.mock.calls).toEqual([[MockTransaction], [MockTransaction], []]);
       expect(MockTransaction.commit).toBeCalledTimes(1);
     });
 

@@ -4,8 +4,9 @@ const { User, UserFormPreferences, Label, UserLoginHistory } = require('../commo
 const { IdirCodes } = require('../common/constants');
 const idpService = require('../../components/idpService');
 
-// User search terms. IDIR users can search by any term, and by part of an email
-// or username. Other users search by whole email or username.
+// User search terms. IDIR users can search by any term and by part of a value.
+// Other users search by whole email or username. An identity provider can have
+// its own rules for who searches it.
 const COMMON_TERMS = ['email', 'username'];
 const IDIR_TERMS = ['search', 'fullName', 'firstName', 'lastName', 'idpUserId'];
 const SEARCH_TERMS = [...COMMON_TERMS, ...IDIR_TERMS];

@@ -66,6 +66,10 @@ describe('pattern filters', () => {
 describe('exact case-insensitive filters', () => {
   const { User, UserFormAccess } = models;
 
+  it.each(['filterFullName', 'filterFirstName', 'filterLastName'])('User.%s ignores case', (name) => {
+    expect(toSql(User, name, 'smith').sql).toContain(' ilike ?');
+  });
+
   it.each([
     [User, 'filterUsername', 'select "user".* from "user" where lower("username") = lower(?)'],
     [User, 'filterEmail', 'select "user".* from "user" where lower("email") = lower(?)'],

@@ -116,6 +116,7 @@ describe(`${basePath}/headers`, () => {
       expect(userAccess.hasFormPermissions).toBeCalledWith([Permissions.FORM_READ]);
       expect(formCheck.mock.calls[0][0].params.formId).toBe('f1');
       expect(submissionCheck).not.toBeCalled();
+      expect(userAccess.currentUser).toBeCalledTimes(1);
     });
 
     it('should check access to the submission in the body', async () => {

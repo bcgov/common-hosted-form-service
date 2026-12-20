@@ -62,6 +62,9 @@ describe('list', () => {
     ['an unknown idpCode', { idpCode: 'nope', search: 'smith' }, idir],
     ['no search term', { idpCode: 'idir', stale: 'false' }, idir],
     ['a short search term', { idpCode: 'idir', email: 'ab' }, idir],
+    ['a short term beside a longer one', { idpCode: 'idir', search: 'smith', email: 'ab' }, idir],
+    ['a firstName from other users', { idpCode: 'idir', firstName: 'smith' }, basic],
+    ['a lastName from other users', { idpCode: 'idir', lastName: 'smith' }, basic],
     ['repeated values', { idpCode: 'idir', email: ['a@example.com', 'b@example.com'] }, idir],
     ['object values', { idpCode: 'idir', search: { a: 'b' } }, idir],
   ])('should reject %s', async (_name, params, currentUser) => {

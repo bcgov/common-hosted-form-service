@@ -56,6 +56,7 @@ userAccess.hasSubmissionPermissions = jest.fn(() => {
 
 const router = require('../../../../src/forms/rbac/routes');
 const formRoles = userAccess.hasFormRoles.mock.calls.map(([roles]) => roles);
+const formPermissions = userAccess.hasFormPermissions.mock.calls.map(([permissions]) => permissions);
 const basePath = '/rbac';
 const app = expressHelper(basePath, router);
 const appRequest = request(app);
@@ -136,6 +137,10 @@ describe(`${basePath}/current/submissions`, () => {
 
 it('limits each change of form roles to owners and team managers', () => {
   expect(formRoles).toEqual(new Array(3).fill(['owner', 'team_manager']));
+});
+
+it('needs the team permissions to read or change form roles', () => {
+  expect(formPermissions.slice(0, 5)).toEqual([['team_read'], ['team_update'], ['team_update'], ['team_update'], ['form_read']]);
 });
 
 describe(`${basePath}/forms`, () => {

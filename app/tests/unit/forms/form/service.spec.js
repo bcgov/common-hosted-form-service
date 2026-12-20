@@ -1882,11 +1882,11 @@ describe('createSubmission', () => {
     expect(eventService.formSubmissionEventReceived).not.toHaveBeenCalled();
   });
 
-  it('refuses a draft when the form has drafts off', async () => {
+  it.each([true, 'true', 1])('refuses the draft value %p when the form has drafts off', async (draft) => {
     service.readForm = jest.fn().mockResolvedValue({ id: formId, enableSubmitterDraft: false, identityProviders: [{ code: 'idir' }] });
     service.readVersion = jest.fn().mockResolvedValue({ id: '123', formId, schema: {} });
 
-    await expect(service.createSubmission('123', { draft: true, submission: { data: {} } }, currentUser, { dedupKey: 'key' })).rejects.toMatchObject({
+    await expect(service.createSubmission('123', { draft, submission: { data: {} } }, currentUser, { dedupKey: 'key' })).rejects.toMatchObject({
       status: 403,
       detail: 'This form does not allow saving drafts.',
       code: 'DRAFTS_DISABLED',

@@ -110,3 +110,10 @@ spend the allowance.
 PostgreSQL records a spent proof in the same transaction as the submission.
 A bounded cleanup runs every 30 minutes and retains expired proof IDs for five
 extra minutes to cover duplicate Cloudflare token redemption.
+
+Receipt email limits default to 20 requests in 10 minutes and 100 in 24 hours
+per pod, counted by user or by IP address when not signed in. Set
+`SERVER_RATELIMIT_RECEIPT_LIMIT`, `SERVER_RATELIMIT_RECEIPT_WINDOWMS`,
+`SERVER_RATELIMIT_RECEIPT_DAILYLIMIT`, or
+`SERVER_RATELIMIT_RECEIPT_DAILYWINDOWMS` to override the defaults, then restart
+the CHEFS API.

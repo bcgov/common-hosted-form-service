@@ -48,7 +48,7 @@ describe('setSubmissionUserPermissions', () => {
   beforeEach(() => {
     form = { id: '123', enableTeamMemberDraftShare: false };
     req = {
-      query: { formSubmissionId: '1', userId: 'u' },
+      query: { formSubmissionId: '1', userId: 'u', selectedUserEmail: 'other@example.com' },
       body: { permissions: ['submission_read'] },
       currentUser: { me: 'I' },
       headers: { referer: 'a' },
@@ -62,6 +62,14 @@ describe('setSubmissionUserPermissions', () => {
     service.isFormMember = jest.fn().mockResolvedValue(false);
     emailService.submissionAssigned = jest.fn().mockResolvedValue({});
     emailService.submissionUnassigned = jest.fn().mockResolvedValue({});
+  });
+
+  it('should match the user id in any case', async () => {
+    req.query.userId = 'U';
+
+    await controller.setSubmissionUserPermissions(req, res, next);
+
+    expect(emailService.submissionAssigned).toBeCalledWith('123', { formSubmissionId: '1' }, 'stored@example.com', 'a');
   });
 
   it('should add the user and email their stored address', async () => {
