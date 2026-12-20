@@ -2006,6 +2006,11 @@ paths:
   /submissions/{formSubmissionId}/email:
     post:
       summary: Email a message with link to a submission
+      description: >-
+        Sends the receipt of a submission to one address. The form must allow
+        email receipts. When the form limits draft sharing to its members, the
+        address must belong to a member. Requests are limited per user, or per
+        IP address when not signed in.
       operationId: emailSubmission
       tags:
         - Submission
@@ -2025,10 +2030,19 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+                - to
               properties:
                 to:
                   type: string
+                  format: email
                   example: jsmith@email.ca
+                priority:
+                  type: string
+                  enum:
+                    - low
+                    - normal
+                    - high
       responses:
         '200':
           description: OK
@@ -2042,6 +2056,21 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The address is not valid for this form
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: Too many receipt requests
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            retry-after:
+              $ref: '#/components/headers/retry-after'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:

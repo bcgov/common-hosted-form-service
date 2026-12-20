@@ -1,12 +1,17 @@
+const Problem = require('api-problem');
+
 const docGenService = require('../../components/docGenService');
 
-const { Statuses } = require('../common/constants');
+const { Regex, Statuses } = require('../common/constants');
 const emailService = require('../email/emailService');
 const documentTemplateService = require('../form/documentTemplate/service');
 const log = require('../../components/log')(module.filename);
+const rbacService = require('../rbac/service');
 const userService = require('../user/service');
 
 const service = require('./service');
+
+const EMAIL = new RegExp(Regex.EMAIL);
 
 const chefsTemplate = (submission) => {
   /*
@@ -157,8 +162,20 @@ module.exports = {
   },
   email: async (req, res, next) => {
     try {
-      const submission = await service.read(req.params.formSubmissionId);
-      const response = await emailService.submissionConfirmation(submission.form.id, req.params.formSubmissionId, req.body, req.headers.referer);
+      const { form } = await service.read(req.params.formSubmissionId);
+      if (!form.enableSubmitterEmailReceipt) {
+        throw new Problem(403, { detail: 'Email receipts are turned off for this form.' });
+      }
+
+      const to = typeof req.body?.to === 'string' ? req.body.to.trim() : '';
+      if (!EMAIL.test(to)) {
+        throw new Problem(422, { detail: 'to must be a valid email address.' });
+      }
+      if (form.enableTeamMemberDraftShare && !(await rbacService.isFormMember(req, form.id, { email: to }))) {
+        throw new Problem(422, { detail: 'Receipts for this form can only be sent to members of the form.' });
+      }
+
+      const response = await emailService.submissionConfirmation(form.id, req.params.formSubmissionId, { ...req.body, to }, req.headers.referer);
       res.status(200).json(response);
     } catch (error) {
       next(error);

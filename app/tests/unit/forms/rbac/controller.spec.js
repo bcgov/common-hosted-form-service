@@ -59,8 +59,7 @@ describe('setSubmissionUserPermissions', () => {
     formService.read = jest.fn(async () => ({ form }));
     service.getSubmissionUsers = jest.fn().mockResolvedValue([]);
     service.modifySubmissionUser = jest.fn().mockResolvedValue([submitter, row]);
-    service.isFormTeamMember = jest.fn().mockResolvedValue(false);
-    tenantService.isUserInFormGroups = jest.fn().mockResolvedValue(null);
+    service.isFormMember = jest.fn().mockResolvedValue(false);
     emailService.submissionAssigned = jest.fn().mockResolvedValue({});
     emailService.submissionUnassigned = jest.fn().mockResolvedValue({});
   });
@@ -69,8 +68,7 @@ describe('setSubmissionUserPermissions', () => {
     await controller.setSubmissionUserPermissions(req, res, next);
 
     expect(service.modifySubmissionUser).toBeCalledWith('1', 'u', ['submission_read'], req.currentUser);
-    expect(tenantService.isUserInFormGroups).not.toBeCalled();
-    expect(service.isFormTeamMember).not.toBeCalled();
+    expect(service.isFormMember).not.toBeCalled();
     expect(emailService.submissionAssigned).toBeCalledTimes(1);
     expect(emailService.submissionAssigned).toBeCalledWith('123', { formSubmissionId: '1' }, 'stored@example.com', 'a');
     expect(emailService.submissionUnassigned).not.toBeCalled();
@@ -87,7 +85,7 @@ describe('setSubmissionUserPermissions', () => {
     await controller.setSubmissionUserPermissions(req, res, next);
 
     expect(service.getSubmissionUsers).toBeCalledWith({ formSubmissionId: '1', userId: 'u' });
-    expect(service.isFormTeamMember).not.toBeCalled();
+    expect(service.isFormMember).not.toBeCalled();
     expect(emailService.submissionUnassigned).toBeCalledWith('123', { formSubmissionId: '1' }, 'stored@example.com', 'a');
     expect(emailService.submissionAssigned).not.toBeCalled();
     expect(res.status).toBeCalledWith(200);
@@ -108,20 +106,13 @@ describe('setSubmissionUserPermissions', () => {
     expect(res.status).toBeCalledWith(200);
   });
 
-  it.each([
-    ['in the tenant groups', true, false, true],
-    ['not in the tenant groups', false, true, false],
-    ['on the form team', null, true, true],
-    ['not on the form team', null, false, false],
-  ])('should check by id that a new user is a form member: %s', async (_name, inGroups, onTeam, allowed) => {
+  it.each([true, false])('should check by id that a new user is a form member: %s', async (allowed) => {
     form.enableTeamMemberDraftShare = true;
-    tenantService.isUserInFormGroups.mockResolvedValue(inGroups);
-    service.isFormTeamMember.mockResolvedValue(onTeam);
+    service.isFormMember.mockResolvedValue(allowed);
 
     await controller.setSubmissionUserPermissions(req, res, next);
 
-    expect(tenantService.isUserInFormGroups).toBeCalledWith(req, '123', { id: 'u' });
-    if (inGroups === null) expect(service.isFormTeamMember).toBeCalledWith('123', { id: 'u' });
+    expect(service.isFormMember).toBeCalledWith(req, '123', { id: 'u' });
     expect(service.modifySubmissionUser).toBeCalledTimes(allowed ? 1 : 0);
     if (!allowed) expect(next).toBeCalledWith(expect.objectContaining({ status: 422 }));
   });
@@ -332,21 +323,17 @@ describe('controller.isUserPartOfFormTeams', () => {
 
     next = jest.fn();
 
-    // Default: form has no group assignments — fall through to CHEFS team check
-    tenantService.isUserInFormGroups = jest.fn().mockResolvedValue(null);
-    service.isFormTeamMember = jest.fn();
+    service.isFormMember = jest.fn();
   });
 
-  it('responds with 200 and the service result', async () => {
-    service.isFormTeamMember.mockResolvedValue(true);
+  it.each([true, false])('responds with 200 and the service result %s', async (result) => {
+    service.isFormMember.mockResolvedValue(result);
 
     await controller.isUserPartOfFormTeams(req, res, next);
 
-    const target = { email: req.query.email };
-    expect(tenantService.isUserInFormGroups).toHaveBeenCalledWith(req, req.query.formId, target);
-    expect(service.isFormTeamMember).toHaveBeenCalledWith(req.query.formId, target);
+    expect(service.isFormMember).toHaveBeenCalledWith(req, req.query.formId, { email: req.query.email });
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(true);
+    expect(res.json).toHaveBeenCalledWith(result);
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -355,43 +342,8 @@ describe('controller.isUserPartOfFormTeams', () => {
 
     await controller.isUserPartOfFormTeams(req, res, next);
 
-    expect(tenantService.isUserInFormGroups).not.toHaveBeenCalled();
-    expect(service.isFormTeamMember).not.toHaveBeenCalled();
+    expect(service.isFormMember).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(false);
-  });
-
-  it('responds with false when CHEFS team is empty', async () => {
-    service.isFormTeamMember.mockResolvedValue(false);
-
-    await controller.isUserPartOfFormTeams(req, res, next);
-
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(false);
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('returns true directly when isUserInFormGroups returns true (group-restricted form)', async () => {
-    tenantService.isUserInFormGroups = jest.fn().mockResolvedValue(true);
-
-    await controller.isUserPartOfFormTeams(req, res, next);
-
-    expect(tenantService.isUserInFormGroups).toHaveBeenCalled();
-    expect(service.isFormTeamMember).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(true);
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('returns false directly when isUserInFormGroups returns false (group-restricted form, user not in group)', async () => {
-    tenantService.isUserInFormGroups = jest.fn().mockResolvedValue(false);
-
-    await controller.isUserPartOfFormTeams(req, res, next);
-
-    expect(tenantService.isUserInFormGroups).toHaveBeenCalled();
-    expect(service.isFormTeamMember).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(false);
-    expect(next).not.toHaveBeenCalled();
   });
 
   it('responds with false when formId or email is missing', async () => {
@@ -399,24 +351,14 @@ describe('controller.isUserPartOfFormTeams', () => {
 
     await controller.isUserPartOfFormTeams(req, res, next);
 
-    expect(tenantService.isUserInFormGroups).not.toHaveBeenCalled();
-    expect(service.isFormTeamMember).not.toHaveBeenCalled();
+    expect(service.isFormMember).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(false);
   });
 
-  it('calls next with error when isUserInFormGroups throws', async () => {
-    tenantService.isUserInFormGroups = jest.fn().mockRejectedValue(new Error('CSTAR down'));
-
-    await controller.isUserPartOfFormTeams(req, res, next);
-
-    expect(next).toHaveBeenCalledWith(expect.any(Error));
-    expect(res.status).not.toHaveBeenCalled();
-  });
-
   it('calls next with error on service failure', async () => {
     const error = new Error('Oops');
-    service.isFormTeamMember.mockRejectedValue(error);
+    service.isFormMember.mockRejectedValue(error);
 
     await controller.isUserPartOfFormTeams(req, res, next);
 

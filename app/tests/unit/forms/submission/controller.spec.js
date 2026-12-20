@@ -4,11 +4,89 @@ const { Statuses } = require('../../../../src/forms/common/constants');
 const controller = require('../../../../src/forms/submission/controller');
 const documentTemplateService = require('../../../../src/forms/form/documentTemplate/service');
 const emailService = require('../../../../src/forms/email/emailService');
+const rbacService = require('../../../../src/forms/rbac/service');
 const service = require('../../../../src/forms/submission/service');
 const userService = require('../../../../src/forms/user/service');
 const docGenService = require('../../../../src/components/docGenService');
 
 const TEST_FORM_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+describe('email', () => {
+  const formSubmissionId = '1';
+  let form;
+  let req;
+
+  beforeEach(() => {
+    form = { id: TEST_FORM_ID, enableSubmitterEmailReceipt: true, enableTeamMemberDraftShare: false };
+    req = { params: { formSubmissionId }, body: { to: ' jane@example.com ', priority: 'low' }, headers: { referer: 'a' } };
+    service.read = jest.fn(async () => ({ form }));
+    rbacService.isFormMember = jest.fn().mockResolvedValue(false);
+    emailService.submissionConfirmation = jest.fn().mockResolvedValue({ txId: '2' });
+  });
+
+  const expectRefused = async (status) => {
+    const { res, next } = getMockRes();
+
+    await controller.email(req, res, next);
+
+    expect(next).toBeCalledTimes(1);
+    expect(next).toBeCalledWith(expect.objectContaining({ status }));
+    expect(emailService.submissionConfirmation).not.toBeCalled();
+    expect(res.status).not.toBeCalled();
+  };
+
+  const expectSent = async () => {
+    const { res, next } = getMockRes();
+
+    await controller.email(req, res, next);
+
+    expect(emailService.submissionConfirmation).toBeCalledTimes(1);
+    expect(emailService.submissionConfirmation).toBeCalledWith(TEST_FORM_ID, formSubmissionId, { to: 'jane@example.com', priority: 'low' }, 'a');
+    expect(res.status).toBeCalledWith(200);
+    expect(res.json).toBeCalledWith({ txId: '2' });
+    expect(next).not.toBeCalled();
+  };
+
+  it('should send the receipt to the trimmed address', async () => {
+    await expectSent();
+
+    expect(service.read).toBeCalledWith(formSubmissionId);
+    expect(rbacService.isFormMember).not.toBeCalled();
+  });
+
+  it.each([false, undefined])('should refuse when the form setting is %s', async (value) => {
+    form.enableSubmitterEmailReceipt = value;
+
+    await expectRefused(403);
+  });
+
+  it.each([[undefined], [''], ['jane'], ['jane@example.com,joe@example.com'], ['Jane <jane@example.com>'], [['jane@example.com']]])('should refuse the address %j', async (to) => {
+    req.body = { to };
+
+    await expectRefused(422);
+  });
+
+  it('should refuse a request with no body', async () => {
+    req.body = undefined;
+
+    await expectRefused(422);
+  });
+
+  it('should send to a member when the form is limited to members', async () => {
+    form.enableTeamMemberDraftShare = true;
+    rbacService.isFormMember.mockResolvedValue(true);
+
+    await expectSent();
+
+    expect(rbacService.isFormMember).toBeCalledWith(req, TEST_FORM_ID, { email: 'jane@example.com' });
+  });
+
+  it('should refuse other addresses when the form is limited to members', async () => {
+    form.enableTeamMemberDraftShare = true;
+
+    await expectRefused(422);
+  });
+});
 
 describe('addStatus', () => {
   const req = {

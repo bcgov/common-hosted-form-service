@@ -5,6 +5,7 @@ const { currentUser, hasSubmissionPermissions, filterMultipleSubmissions } = req
 const P = require('../common/constants').Permissions;
 const validateParameter = require('../common/middleware/validateParameter');
 const controller = require('./controller');
+const { receiptRateLimiter } = require('./receiptRateLimiter');
 const turnstileController = require('../form/turnstile/controller');
 const { turnstileStatusLimiter, turnstileVerificationLimiter } = require('../form/turnstile/rateLimiter');
 
@@ -63,7 +64,7 @@ routes.post('/:formSubmissionId/status', hasSubmissionPermissions([P.SUBMISSION_
   await controller.addStatus(req, res, next);
 });
 
-routes.post('/:formSubmissionId/email', hasSubmissionPermissions([P.SUBMISSION_READ]), async (req, res, next) => {
+routes.post('/:formSubmissionId/email', receiptRateLimiter, hasSubmissionPermissions([P.SUBMISSION_READ]), async (req, res, next) => {
   await controller.email(req, res, next);
 });
 

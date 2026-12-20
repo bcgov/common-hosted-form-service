@@ -19,9 +19,6 @@ const _handleMigrationError = (error, res, next) => {
   return next(error);
 };
 
-// Checks the groups of a tenanted form, or the team of any other form. A tenanted form with no groups accepts any user.
-const _isFormMember = async (req, formId, target) => (await tenantService.isUserInFormGroups(req, formId, target)) ?? service.isFormTeamMember(formId, target);
-
 const BCEID_IDP_CODES = new Set(['bceid-basic', 'bceid-business']);
 const BCEID_BASIC_IDP_CODE = 'bceid-basic';
 
@@ -244,7 +241,7 @@ module.exports = {
       const adding = permissions?.length > 0;
 
       const { form } = await formService.read(formSubmissionId);
-      if (adding && form.enableTeamMemberDraftShare && !(await _isFormMember(req, form.id, { id: userId }))) {
+      if (adding && form.enableTeamMemberDraftShare && !(await service.isFormMember(req, form.id, { id: userId }))) {
         throw new Problem(422, { detail: 'This draft can only be shared with members of the form.' });
       }
 
@@ -292,7 +289,7 @@ module.exports = {
       const { formId } = req.query;
       const email = typeof req.query.email === 'string' ? req.query.email : undefined;
 
-      const result = !!(formId && email) && (await _isFormMember(req, formId, { email }));
+      const result = !!(formId && email) && (await service.isFormMember(req, formId, { email }));
       res.status(200).json(result);
     } catch (error) {
       next(error);

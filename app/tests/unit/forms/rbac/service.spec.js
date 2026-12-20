@@ -1,5 +1,6 @@
 const service = require('../../../../src/forms/rbac/service');
 const authService = require('../../../../src/forms/auth/service');
+const tenantService = require('../../../../src/components/tenantService');
 const { FormMigrationLog, FormSubmission, FormSubmissionUser, UserFormAccess } = require('../../../../src/forms/common/models');
 
 jest.mock('~/forms/common/models');
@@ -226,6 +227,34 @@ describe('isFormTeamMember', () => {
 
   it('should be false when no user matches', async () => {
     expect(await service.isFormTeamMember('f', { email: 'a@example.com' })).toBe(false);
+  });
+});
+
+describe('isFormMember', () => {
+  const req = { headers: {} };
+  const target = { email: 'a@example.com' };
+
+  it.each([
+    [true, false, true],
+    [false, true, false],
+    [null, true, true],
+    [null, false, false],
+  ])('should use the tenant groups (%s) before the form team (%s)', async (inGroups, onTeam, expected) => {
+    jest.spyOn(tenantService, 'isUserInFormGroups').mockResolvedValue(inGroups);
+    jest.spyOn(service, 'isFormTeamMember').mockResolvedValue(onTeam);
+
+    expect(await service.isFormMember(req, 'f', target)).toBe(expected);
+    expect(tenantService.isUserInFormGroups).toBeCalledWith(req, 'f', target);
+    if (inGroups === null) expect(service.isFormTeamMember).toBeCalledWith('f', target);
+    else expect(service.isFormTeamMember).not.toBeCalled();
+  });
+
+  it('should pass on an error from the tenant groups', async () => {
+    const error = new Error('failed');
+    jest.spyOn(tenantService, 'isUserInFormGroups').mockRejectedValue(error);
+    jest.spyOn(service, 'isFormTeamMember').mockResolvedValue(true);
+
+    await expect(service.isFormMember(req, 'f', target)).rejects.toBe(error);
   });
 });
 

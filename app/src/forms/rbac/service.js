@@ -6,6 +6,7 @@ const { queryUtils } = require('../common/utils');
 const authService = require('../auth/service');
 const idpService = require('../../components/idpService');
 const log = require('../../components/log')(module.filename);
+const tenantService = require('../../components/tenantService');
 
 const SHARED_PERMISSIONS = [Permissions.SUBMISSION_READ, Permissions.SUBMISSION_UPDATE];
 
@@ -186,6 +187,13 @@ const service = {
       .first();
 
     return !!member;
+  },
+
+  /**
+   * Checks the groups of a tenanted form, or the team of any other form.
+   */
+  isFormMember: async (req, formId, target) => {
+    return (await tenantService.isUserInFormGroups(req, formId, target)) ?? service.isFormTeamMember(formId, target);
   },
 
   getSubmissionUsers: async (params) => {

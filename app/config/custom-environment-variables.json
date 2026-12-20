@@ -96,6 +96,12 @@
         "dailyLimitRestrictedUser": "SERVER_RATELIMIT_FILEUPLOAD_DAILYLIMITRESTRICTEDUSER",
         "limitUser": "SERVER_RATELIMIT_FILEUPLOAD_LIMITUSER",
         "dailyLimitUser": "SERVER_RATELIMIT_FILEUPLOAD_DAILYLIMITUSER"
+      },
+      "receipt": {
+        "windowMs": "SERVER_RATELIMIT_RECEIPT_WINDOWMS",
+        "limit": "SERVER_RATELIMIT_RECEIPT_LIMIT",
+        "dailyWindowMs": "SERVER_RATELIMIT_RECEIPT_DAILYWINDOWMS",
+        "dailyLimit": "SERVER_RATELIMIT_RECEIPT_DAILYLIMIT"
       }
     }
   },

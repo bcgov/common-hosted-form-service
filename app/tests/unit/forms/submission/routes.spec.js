@@ -207,6 +207,19 @@ describe(`${basePath}/:formSubmissionId/email`, () => {
     expect(validateParameter.validateFormId).toBeCalledTimes(0);
     expect(validateParameter.validateFormSubmissionId).toBeCalledTimes(1);
   });
+
+  it('should limit requests before the permission check', async () => {
+    controller.email = jest.fn((_req, res) => {
+      res.sendStatus(200);
+    });
+    const statuses = [];
+    for (let i = 0; i < 21; i += 1) statuses.push((await appRequest.post(path)).status);
+
+    const allowed = statuses.filter((status) => status === 200).length;
+    expect(statuses[20]).toBe(429);
+    expect(controller.email).toBeCalledTimes(allowed);
+    expect(hasSubmissionPermissionsMock).toBeCalledTimes(allowed);
+  });
 });
 
 describe(`${basePath}/:formSubmissionId/notes`, () => {
