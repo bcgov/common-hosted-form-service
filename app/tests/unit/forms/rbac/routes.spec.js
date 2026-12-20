@@ -55,6 +55,7 @@ userAccess.hasSubmissionPermissions = jest.fn(() => {
 //
 
 const router = require('../../../../src/forms/rbac/routes');
+const formRoles = userAccess.hasFormRoles.mock.calls.map(([roles]) => roles);
 const basePath = '/rbac';
 const app = expressHelper(basePath, router);
 const appRequest = request(app);
@@ -133,6 +134,10 @@ describe(`${basePath}/current/submissions`, () => {
   });
 });
 
+it('limits each change of form roles to owners and team managers', () => {
+  expect(formRoles).toEqual(new Array(3).fill(['owner', 'team_manager']));
+});
+
 describe(`${basePath}/forms`, () => {
   const path = `${basePath}/forms`;
 
@@ -162,12 +167,12 @@ describe(`${basePath}/forms`, () => {
 
     expect(controller.setFormUsers).toBeCalledTimes(1);
     expect(hasFormPermissionsMock).toBeCalledTimes(1);
-    expect(hasFormRolesMock).toBeCalledTimes(0);
+    expect(hasFormRolesMock).toBeCalledTimes(1);
     expect(hasSubmissionPermissionsMock).toBeCalledTimes(0);
     expect(mockJwtServiceProtect).toBeCalledTimes(0);
     expect(userAccess.currentUser).toBeCalledTimes(1);
     expect(userAccess.hasRoleDeletePermissions).toBeCalledTimes(0);
-    expect(userAccess.hasRoleModifyPermissions).toBeCalledTimes(0);
+    expect(userAccess.hasRoleModifyPermissions).toBeCalledTimes(1);
   });
 });
 
