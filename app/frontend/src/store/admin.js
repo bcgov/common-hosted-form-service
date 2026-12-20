@@ -4,6 +4,7 @@ import { i18n } from '~/internationalization';
 import { adminService } from '~/services';
 import { useNotificationStore } from '~/store/notification';
 import { NotificationTypes } from '~/utils/constants';
+import { withRefusalReason } from '~/utils/errorUtils';
 
 export const useAdminStore = defineStore('admin', {
   state: () => ({
@@ -271,7 +272,10 @@ export const useAdminStore = defineStore('admin', {
       } catch (error) {
         const notificationStore = useNotificationStore();
         notificationStore.addNotification({
-          text: i18n.t('trans.store.admin.updateAPIsErrMsg'),
+          text: withRefusalReason(
+            i18n.t('trans.store.admin.updateAPIsErrMsg'),
+            error
+          ),
           consoleError: i18n.t('trans.store.admin.updateAPIsConsErrMsg', {
             error: error,
           }),

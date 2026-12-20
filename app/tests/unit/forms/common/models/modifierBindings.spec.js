@@ -42,6 +42,80 @@ describe('model modifiers', () => {
   });
 });
 
+describe('pattern filters', () => {
+  const VALUE = 'p%q_r\\s';
+  const ESCAPED = 'p\\%q\\_r\\\\s';
+
+  const patternCases = modifierCases.filter(([, name, model]) => argumentShapes(VALUE).some((args) => / i?like /.test(toSql(model, name, ...args).sql)));
+
+  it('covers the pattern filters', () => {
+    expect(patternCases.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(patternCases)('%s.%s matches wildcards in values literally', (_modelName, name, model) => {
+    for (const args of argumentShapes(VALUE)) {
+      for (const binding of toSql(model, name, ...args).bindings) {
+        if (typeof binding === 'string' && binding !== VALUE && binding.includes('q')) {
+          expect(binding).toContain(ESCAPED);
+        }
+      }
+    }
+  });
+});
+
+describe('exact case-insensitive filters', () => {
+  const { User, UserFormAccess } = models;
+
+  it.each(['filterFullName', 'filterFirstName', 'filterLastName'])('User.%s ignores case', (name) => {
+    expect(toSql(User, name, 'smith').sql).toContain(' ilike ?');
+  });
+
+  it.each([
+    [User, 'filterUsername', 'select "user".* from "user" where lower("username") = lower(?)'],
+    [User, 'filterEmail', 'select "user".* from "user" where lower("email") = lower(?)'],
+  ])('%p.%s compares whole values', (model, name, expected) => {
+    const { sql, bindings } = toSql(model, name, 'A%b', true, false);
+    expect(sql).toBe(expected);
+    expect(bindings).toEqual(['A%b']);
+  });
+
+  it('UserFormAccess.filterEmailExact compares whole values', () => {
+    const { sql, bindings } = toSql(UserFormAccess, 'filterEmailExact', 'A%b');
+    expect(sql).toBe('select "user_form_access_vw".* from "user_form_access_vw" where lower("email") = lower(?)');
+    expect(bindings).toEqual(['A%b']);
+  });
+});
+
+describe('User.selectProfile', () => {
+  it('selects the profile fields', () => {
+    expect(toSql(models.User, 'selectProfile').sql).toBe('select "id", "username", "fullName", "email", "idpCode" from "user"');
+  });
+});
+
+describe('UserFormAccess.filterHasRole', () => {
+  it('needs at least one role next to any other filter', () => {
+    const { sql, bindings } = models.UserFormAccess.query(knex).modify('filterByAccess', undefined, 'r', 'p').modify('filterHasRole').toKnexQuery().toSQL();
+    expect(sql).toMatch(/ where \(.*\) and array_length\("roles", 1\) > 0$/);
+    expect(bindings).toEqual(['r', 'p']);
+  });
+});
+
+describe('ExternalAPI.findByFormIdAndName', () => {
+  const { ExternalAPI } = models;
+
+  it('filters on both columns', () => {
+    const { sql, bindings } = toSql(ExternalAPI, 'findByFormIdAndName', 'f', 'n');
+    expect(sql).toBe('select "external_api".* from "external_api" where "name" = ? and "formId" = ?');
+    expect(bindings).toEqual(['n', 'f']);
+  });
+
+  it('matches a missing value as null', () => {
+    const { sql, bindings } = toSql(ExternalAPI, 'findByFormIdAndName', undefined, 'n');
+    expect(sql).toBe('select "external_api".* from "external_api" where "name" = ? and "formId" is null');
+    expect(bindings).toEqual(['n']);
+  });
+});
+
 describe('SubmissionMetadata.orderDefault', () => {
   const { SubmissionMetadata } = models;
   const orderBy = (column, order) => toSql(SubmissionMetadata, 'orderDefault', true, { sortBy: { column, order } });

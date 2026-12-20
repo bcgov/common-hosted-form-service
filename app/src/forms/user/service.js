@@ -1,23 +1,55 @@
 const Problem = require('api-problem');
 const uuid = require('uuid');
 const { User, UserFormPreferences, Label, UserLoginHistory } = require('../common/models');
+const { IdirCodes } = require('../common/constants');
 const idpService = require('../../components/idpService');
 
-const IDIR_CODES = ['idir', 'azureidir'];
+// User search terms. IDIR users can search by any term and by part of a value.
+// Other users search by whole email or username. An identity provider can have
+// its own rules for who searches it.
+const COMMON_TERMS = ['email', 'username'];
+const IDIR_TERMS = new Set(['search', 'fullName', 'firstName', 'lastName', 'idpUserId']);
+const SEARCH_TERMS = [...COMMON_TERMS, ...IDIR_TERMS];
+const SEARCH_PARAMS = ['idpCode', 'stale', ...SEARCH_TERMS];
+const MIN_TERM_LENGTH = 3;
+
+const _searchParams = (params) => {
+  const result = {};
+  for (const key of SEARCH_PARAMS) {
+    const value = params?.[key];
+    if (value === undefined || value === '') continue;
+    if (typeof value !== 'string') {
+      throw new Problem(422, { detail: `${key} must be a single value.` });
+    }
+    result[key] = value;
+  }
+  if (result.stale && !['true', 'false'].includes(result.stale)) {
+    throw new Problem(422, { detail: 'stale must be true or false.' });
+  }
+  return result;
+};
 
 const service = {
   //
   // User
   //
-  list: (params) => {
-    try {
-      // returns a promise, so caller needs to await.
-      return idpService.userSearch(params);
-    } catch (e) {
-      throw new Problem(422, {
-        detail: e.message,
-      });
+  list: async (params, currentUser) => {
+    const query = _searchParams(params);
+    if (!query.idpCode || !(await idpService.findByCode(query.idpCode))) {
+      throw new Problem(422, { detail: 'A known idpCode is required.' });
     }
+
+    const terms = SEARCH_TERMS.filter((key) => query[key]);
+    if (!terms.length || terms.some((key) => query[key].length < MIN_TERM_LENGTH)) {
+      throw new Problem(422, { detail: `A search term of at least ${MIN_TERM_LENGTH} characters is required.` });
+    }
+
+    const exactOnly = !IdirCodes.includes(currentUser?.idp);
+    if (exactOnly && terms.some((key) => IDIR_TERMS.has(key))) {
+      throw new Problem(422, { detail: 'Search by an exact email or username.' });
+    }
+
+    return idpService.userSearch(query, { exactOnly });
   },
 
   read: (userId) => {
@@ -51,14 +83,14 @@ const service = {
     const cutoff = new Date();
     cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
 
-    const hasIdirLogin = UserLoginHistory.query().select(1).whereColumn('user_login_history.userId', 'users.id').whereIn('user_login_history.idpCode', IDIR_CODES);
+    const hasIdirLogin = UserLoginHistory.query().select(1).whereColumn('user_login_history.userId', 'users.id').whereIn('user_login_history.idpCode', IdirCodes);
 
     const hasRecentIdirLogin = hasIdirLogin.clone().where('user_login_history.lastLoginAt', '>=', cutoff.toISOString());
 
     return User.query()
       .alias('users')
       .patch({ stale: true, updatedBy: 'stale-user-cronjob' })
-      .whereIn('users.idpCode', IDIR_CODES)
+      .whereIn('users.idpCode', IdirCodes)
       .where('users.stale', false)
       .whereExists(hasIdirLogin)
       .whereNotExists(hasRecentIdirLogin);

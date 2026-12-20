@@ -2,6 +2,19 @@ import { defineStore } from 'pinia';
 
 const getOrder = (p) => (p.extra?.sortOrder ? p.extra.sortOrder : 100);
 
+export const USER_SEARCH_MIN_LENGTH = 3;
+
+const EXACT_USER_SEARCH = {
+  text: {
+    minLength: USER_SEARCH_MIN_LENGTH,
+    message: 'trans.manageSubmissionUsers.exactEmailOrUsername',
+  },
+  email: {
+    exact: true,
+    message: 'trans.manageSubmissionUsers.exactEmailOrUsername',
+  },
+};
+
 export const useIdpStore = defineStore('idps', {
   state: () => ({
     providers: null,
@@ -125,6 +138,14 @@ export const useIdpStore = defineStore('idps', {
         return idp ? idp.extra?.addTeamMemberSearch : null;
       }
       return null;
+    },
+    // Rules for searching users of the provider `code` when signed in with
+    // `requesterCode`. Null when part of a name, email or username can be
+    // searched, which only users of the primary provider can do.
+    userSearchRules(code, requesterCode) {
+      const rules = this.teamMembershipSearch(code);
+      if (rules || this.isPrimary(requesterCode)) return rules;
+      return EXACT_USER_SEARCH;
     },
     hasPermission(code, permission) {
       let result = false;

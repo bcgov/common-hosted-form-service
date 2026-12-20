@@ -207,6 +207,25 @@ describe(`${basePath}/:formSubmissionId/email`, () => {
     expect(validateParameter.validateFormId).toBeCalledTimes(0);
     expect(validateParameter.validateFormSubmissionId).toBeCalledTimes(1);
   });
+
+  it('should limit requests before the permission check', async () => {
+    controller.email = jest.fn((_req, res) => {
+      res.sendStatus(200);
+    });
+    const statuses = [];
+    for (let i = 0; i < 21; i += 1) {
+      // Counted by user, so the other tests keep their own count.
+      userAccess.currentUser.mockImplementationOnce((req, _res, next) => {
+        req.currentUser = { id: 'limited', idpUserId: 'limited' };
+        next();
+      });
+      statuses.push((await appRequest.post(path)).status);
+    }
+
+    expect(statuses).toEqual([...new Array(20).fill(200), 429]);
+    expect(controller.email).toBeCalledTimes(20);
+    expect(hasSubmissionPermissionsMock).toBeCalledTimes(20);
+  });
 });
 
 describe(`${basePath}/:formSubmissionId/notes`, () => {

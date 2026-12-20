@@ -85,6 +85,7 @@ function cancelDiscard() {
 const STATUS_KEYS = {
   [QueueStatus.FAILED_AUTH]: 'pendingFailedAuth',
   [QueueStatus.FAILED_PERMISSION]: 'pendingFailedPermission',
+  [QueueStatus.FAILED_DRAFTS_DISABLED]: 'pendingFailedDraftsDisabled',
   [QueueStatus.FAILED_IDENTITY_MISMATCH]: 'pendingFailedIdentityMismatch',
   [QueueStatus.FAILED_VERSION_GONE]: 'pendingFailedVersionGone',
   [QueueStatus.FAILED_VALIDATION]: 'pendingFailedValidation',

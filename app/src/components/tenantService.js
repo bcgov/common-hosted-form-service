@@ -384,15 +384,15 @@ class TenantService {
    *                 (any tenant user is allowed).
    * Returns false → user is not in any of the form's groups (or lookup failed).
    *
-   * Looks up the target user's idpUserId from the CHEFS DB and then queries
-   * CSTAR for their group memberships in the form's tenant using the caller's
-   * Bearer token. The caller holds FORM_READ so is at minimum a form admin.
+   * Looks up the idpUserId of every user with the target id or email in the
+   * CHEFS DB, ignoring the case of the email, and then queries CSTAR for the
+   * members of the form's groups using the caller's Bearer token.
    *
-   * @param {object} req         - Express request (headers used for CSTAR auth)
-   * @param {string} formId      - UUID of the form
-   * @param {string} targetEmail - Email address of the user to check
+   * @param {object} req    - Express request (headers used for CSTAR auth)
+   * @param {string} formId - UUID of the form
+   * @param {object} target - The user to check: { id } or { email }
    */
-  async isUserInFormGroups(req, formId, targetEmail) {
+  async isUserInFormGroups(req, formId, target) {
     const [formGroups, formTenant] = await Promise.all([FormGroup.query().where('formId', formId).select('groupId'), FormTenant.query().where('formId', formId).first()]);
 
     if (!formGroups.length) {
@@ -403,10 +403,13 @@ class TenantService {
     }
 
     if (!formTenant) return null;
+    if (!target.id && !target.email) return false;
 
     try {
-      const targetUser = await User.query().where('email', targetEmail).first();
-      if (!targetUser?.idpUserId) return false;
+      const query = User.query();
+      const users = await (target.id ? query.where('id', target.id) : query.modify('filterEmail', target.email, true, false));
+      const idpUserIds = new Set(users.map((user) => user.idpUserId).filter(Boolean));
+      if (!idpUserIds.size) return false;
 
       // GET /tenants/:tenantId/users?groupIds=<csv> — no :ssoUserId in URL,
       // so CSTAR's cross-user enforcement does not apply. Returns only users
@@ -416,7 +419,7 @@ class TenantService {
       const groupIdsCsv = formGroups.map((fg) => fg.groupId).join(',');
       const { data } = await axios.get(url, { headers: this._getAuthHeaders(req), params: { groupIds: groupIdsCsv }, timeout: CSTAR_TIMEOUT_MS });
       const usersInGroups = data?.data?.users || data?.users || [];
-      return usersInGroups.some((u) => u?.ssoUser?.ssoUserId === targetUser.idpUserId);
+      return usersInGroups.some((u) => idpUserIds.has(u?.ssoUser?.ssoUserId));
     } catch {
       return false;
     }

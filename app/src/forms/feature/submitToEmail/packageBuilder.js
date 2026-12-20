@@ -159,7 +159,7 @@ const service = {
    * Returns { filename, buffer } for the rendered report. `submission` is the
    * composite from submissionService.read().
    */
-  renderReport: async ({ submission, template, convertTo = 'pdf', body = {} }) => {
+  renderReport: async ({ submission, template, convertTo = 'pdf' }) => {
     const templateName = template.filename.substring(0, template.filename.lastIndexOf('.'));
     const fileExtension = template.filename.substring(template.filename.lastIndexOf('.') + 1);
 
@@ -171,7 +171,6 @@ const service = {
     const cdogsSubData = chefsTemplate(submission);
 
     const templateBody = {
-      ...body,
       data: cdogsSubData,
       options: {
         convertTo,

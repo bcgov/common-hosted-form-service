@@ -1,7 +1,7 @@
 const service = require('../../../../src/forms/auth/service');
 const idpService = require('../../../../src/components/idpService');
 const tenantService = require('../../../../src/components/tenantService');
-const { User, UserFormAccess, FormGroup, Role, UserLoginHistory } = require('../../../../src/forms/common/models');
+const { User, UserFormAccess, FormGroup, FormSubmissionUserPermissions, Role, UserLoginHistory } = require('../../../../src/forms/common/models');
 const { queryUtils } = require('../../../../src/forms/common/utils');
 
 afterEach(() => {
@@ -420,6 +420,52 @@ describe('getUserForms', () => {
 
     expect(filterFormsSpy).toHaveBeenCalledWith(userInfo, items, normalizedParams.accessLevels);
     expect(result).toEqual(['filtered']);
+  });
+});
+
+describe('checkSubmissionPermission', () => {
+  const currentUser = { id: 'u', public: false };
+  let builder;
+  let query;
+
+  beforeEach(() => {
+    builder = { modify: jest.fn().mockReturnThis(), first: jest.fn().mockResolvedValue({ userId: 'u' }) };
+    query = jest.spyOn(FormSubmissionUserPermissions, 'query').mockReturnValue(builder);
+  });
+
+  afterEach(() => {
+    query.mockRestore();
+  });
+
+  it.each([
+    ['submission_create', true],
+    ['submission_delete', true],
+    ['submission_read', true],
+    ['submission_update', true],
+    ['submission_review', false],
+    ['form_read', false],
+  ])('should look up %s: %s', async (permission, lookedUp) => {
+    expect(!!(await service.checkSubmissionPermission(currentUser, 's', [permission]))).toBe(lookedUp);
+
+    expect(query).toBeCalledTimes(lookedUp ? 1 : 0);
+  });
+
+  it('should look up only the permissions a user can hold on a submission', async () => {
+    await service.checkSubmissionPermission(currentUser, 's', ['form_read', 'submission_read']);
+
+    expect(builder.modify).toBeCalledWith('filterSubmissionId', 's');
+    expect(builder.modify).toBeCalledWith('filterUserId', 'u');
+    expect(builder.modify).toBeCalledWith('filterByPermissions', ['submission_read']);
+  });
+
+  it('should be false with no permissions', async () => {
+    expect(await service.checkSubmissionPermission(currentUser, 's', [])).toBe(false);
+    expect(query).not.toBeCalled();
+  });
+
+  it('should be false for a public user', async () => {
+    expect(await service.checkSubmissionPermission({ public: true }, 's', ['submission_read'])).toBe(false);
+    expect(query).not.toBeCalled();
   });
 });
 

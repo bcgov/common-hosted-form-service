@@ -142,6 +142,14 @@ describe('idpService', () => {
     expect(MockModel.modify).toBeCalledWith('filterIdpCodes', ['idir']);
     expect(MockModel.modify).toBeCalledWith('filterEmail', 'em@il.com', false, false);
     expect(MockModel.modify).toBeCalledWith('filterStale', undefined);
+    expect(MockModel.select).toBeCalledWith(['id', 'username', 'fullName', 'email', 'idpCode']);
+    expect(MockModel.limit).toBeCalledWith(50);
+  });
+
+  it('should match username and email exactly when asked', async () => {
+    await idpService.userSearch({ idpCode: 'idir', email: 'em@il.com', username: 'name' }, { exactOnly: true });
+    expect(MockModel.modify).toBeCalledWith('filterUsername', 'name', true, false);
+    expect(MockModel.modify).toBeCalledWith('filterEmail', 'em@il.com', true, false);
   });
 
   it('should pass when customized user search for required > 1 (one of group required, first param)', async () => {
@@ -151,6 +159,8 @@ describe('idpService', () => {
     expect(MockModel.query).toBeCalledTimes(1);
     expect(MockModel.modify).toBeCalledWith('filterIdpCode', 'bceid-business', false, true);
     expect(MockModel.modify).toBeCalledWith('filterUsername', 'bceidbiz', true, false);
+    expect(MockModel.select).toBeCalledWith(['id', 'username', 'fullName', 'email', 'idpCode']);
+    expect(MockModel.limit).toBeCalledWith(50);
   });
 
   it('should pass when customized user search for required > 1 (one of group required, second param)', async () => {
@@ -171,8 +181,9 @@ describe('idpService', () => {
       e = error;
     }
     expect(e).toBeTruthy();
-    expect(e).toBeInstanceOf(Error);
-    expect(e.message).toBe('Could not retrieve BCeID users. Invalid options provided.');
+    expect(e).toBeInstanceOf(Problem);
+    expect(e.status).toBe(422);
+    expect(e.detail).toBe('Could not retrieve BCeID users. Invalid options provided.');
   });
 
   it('should throw error when customized user search fails validation for required = 1 (all in group required, none passed in)', async () => {
@@ -184,8 +195,9 @@ describe('idpService', () => {
       e = error;
     }
     expect(e).toBeTruthy();
-    expect(e).toBeInstanceOf(Error);
-    expect(e.message).toBe('searchtestonly userSearch failed.');
+    expect(e).toBeInstanceOf(Problem);
+    expect(e.status).toBe(422);
+    expect(e.detail).toBe('searchtestonly userSearch failed.');
   });
 
   it('should throw error when customized user search fails validation for required = 1 (all in group required, one passed in)', async () => {
@@ -197,8 +209,9 @@ describe('idpService', () => {
       e = error;
     }
     expect(e).toBeTruthy();
-    expect(e).toBeInstanceOf(Error);
-    expect(e.message).toBe('searchtestonly userSearch failed.');
+    expect(e).toBeInstanceOf(Problem);
+    expect(e.status).toBe(422);
+    expect(e.detail).toBe('searchtestonly userSearch failed.');
   });
 
   it('should pass when customized user searchfor required = 1 (all in group required, all passed in)', async () => {

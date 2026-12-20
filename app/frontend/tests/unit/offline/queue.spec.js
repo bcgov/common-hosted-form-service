@@ -208,6 +208,24 @@ describe('offline/queue', () => {
       expect(onEntryFailed.mock.calls[0][0].status).toBe(QueueStatus.FAILED_IDENTITY_MISMATCH);
     });
 
+    it.each([
+      ['DRAFTS_DISABLED', 'FAILED_DRAFTS_DISABLED'],
+      ['OTHER', 'FAILED_PERMISSION'],
+      [undefined, 'FAILED_PERMISSION'],
+    ])('marks a 403 with the code %s as %s and continues', async (code, expected) => {
+      const { offlineQueue, QueueStatus } = await freshQueue();
+      await offlineQueue.enqueue({ formId: 'f1', versionId: 'v1', userId: 'u1', body: { draft: true } });
+      await offlineQueue.enqueue({ formId: 'f1', versionId: 'v1', userId: 'u1', body: {} });
+      const err403 = Object.assign(new Error('refused'), { response: { status: 403, data: { code } } });
+      const post = vi.fn().mockRejectedValueOnce(err403).mockResolvedValueOnce({ data: { id: 'x' } });
+
+      const result = await offlineQueue.flush(post);
+
+      expect(result).toEqual({ total: 2, sent: 1, failed: 1 });
+      expect(QueueStatus[expected]).toBeDefined();
+      expect(offlineQueue.entries.value.map((entry) => entry.status)).toEqual([QueueStatus[expected]]);
+    });
+
     it('pauses without marking failed on a transient (network) error', async () => {
       const { offlineQueue, QueueStatus } = await freshQueue();
       await offlineQueue.enqueue({ formId: 'f1', versionId: 'v1', userId: 'u1', body: {} });

@@ -1,8 +1,11 @@
-const { ExternalAPIStatuses } = require('../common/constants');
+const Problem = require('api-problem');
+const { ExternalAPIStatuses, Regex } = require('../common/constants');
 const { Form, FormVersion, User, UserFormAccess, UserDuplicates, FormComponentsProactiveHelp, AdminExternalAPI, ExternalAPI, ExternalAPIStatusCode } = require('../common/models');
-const { queryUtils, typeUtils } = require('../common/utils');
+const { isUrlWithin, queryUtils, typeUtils } = require('../common/utils');
 const moment = require('moment');
 const uuid = require('uuid');
+
+const MINISTRY = new RegExp(Regex.MINISTRY);
 
 const service = {
   //
@@ -169,7 +172,6 @@ const service = {
     return query;
   },
   updateExternalAPI: async (id, data) => {
-    await ExternalAPI.query().findById(id).throwIfNotFound();
     // admins only change the status code and allow send user token
     const upd = {
       code: data.code,
@@ -185,8 +187,16 @@ const service = {
     let trx;
     try {
       trx = await ExternalAPI.startTransaction();
+      const existing = await ExternalAPI.query(trx).findById(id).forUpdate().throwIfNotFound();
+      const approving = (data.code ?? existing.code) === ExternalAPIStatuses.APPROVED;
+      // An approval must name the stored url.
+      if (approving && data.endpointUrl !== existing.endpointUrl) {
+        throw new Problem(409, { detail: 'This External API has changed. Please reload it and try again.' });
+      }
       await ExternalAPI.query(trx).patchAndFetchById(id, upd);
-      await service._approveMany(id, data, trx);
+      if (approving) {
+        await service._approveMany(existing, trx);
+      }
       await trx.commit();
       return ExternalAPI.query().findById(id);
     } catch (err) {
@@ -251,22 +261,20 @@ const service = {
     }
     return await query;
   },
-  _approveMany: async (id, data, trx) => {
-    // if we are setting to approved, approve all similar endpoints.
-    // same ministry, same base url...
-    if (data.code === ExternalAPIStatuses.APPROVED) {
-      const adminExternalAPI = await AdminExternalAPI.query(trx).findById(id);
-      const regex = /^[A-Z]{2,5}$/; // Ministry constants are in the Frontend, they are 2 to 5 Capital chars
-      if (regex.test(adminExternalAPI.ministry)) {
-        const delimiter = '?';
-        const baseUrl = data.endpointUrl.split(delimiter)[0];
-        await ExternalAPI.query(trx)
-          .patch({ code: ExternalAPIStatuses.APPROVED })
-          .whereIn('formId', Form.query(trx).select('id').where('ministry', adminExternalAPI.ministry))
-          .andWhere('endpointUrl', 'ilike', `${baseUrl}%`)
-          .andWhere('code', ExternalAPIStatuses.SUBMITTED);
-      }
+  // Approves the submitted records of the same ministry that have the url of an
+  // approved record, or one below it. Records that can send user tokens, and
+  // those being saved at the same time, are left for an administrator.
+  _approveMany: async (externalAPI, trx) => {
+    const { ministry } = await Form.query(trx).findById(externalAPI.formId);
+    if (!MINISTRY.test(ministry)) {
+      return;
     }
+    const idsToApprove = (records) => records.filter((api) => !api.allowSendUserToken && isUrlWithin(externalAPI.endpointUrl, api.endpointUrl)).map((api) => api.id);
+
+    const submitted = await ExternalAPI.query(trx).whereIn('formId', Form.query(trx).select('id').where('ministry', ministry)).where('code', ExternalAPIStatuses.SUBMITTED);
+    // Only the matching records are locked, and they are checked again once locked.
+    const locked = await ExternalAPI.query(trx).whereIn('id', idsToApprove(submitted)).where('code', ExternalAPIStatuses.SUBMITTED).forUpdate().skipLocked();
+    await ExternalAPI.query(trx).patch({ code: ExternalAPIStatuses.APPROVED }).whereIn('id', idsToApprove(locked));
   },
 
   /**

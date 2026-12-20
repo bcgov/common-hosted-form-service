@@ -122,7 +122,7 @@ const seed = async () => {
     { key: 'idir', idp: 'idir' },
     { key: 'pub', idp: 'public' },
   ];
-  await knex('form').insert(forms.map((f) => ({ id: ids.forms[f.key], name: `${TAG}-${f.key}`, createdBy: TAG })));
+  await knex('form').insert(forms.map((f) => ({ id: ids.forms[f.key], name: `${TAG}-${f.key}`, enableSubmitterDraft: f.idp !== 'public', createdBy: TAG })));
   await knex('form_identity_provider').insert(forms.map((f) => ({ id: uuid.v4(), formId: ids.forms[f.key], code: f.idp, createdBy: TAG })));
   await knex('form_version').insert(
     forms.map((f) => ({ id: ids.versions[f.key], formId: ids.forms[f.key], version: 1, published: true, schema: JSON.stringify({ components: [] }), createdBy: TAG }))

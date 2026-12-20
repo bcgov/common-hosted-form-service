@@ -200,7 +200,7 @@ describe(`${basePath}/forms`, () => {
   describe('GET', () => {
     it('should return 200', async () => {
       // mock a success return value...
-      service.getFormUsers = jest.fn().mockReturnValue([]);
+      service.getFormTeam = jest.fn().mockReturnValue([]);
 
       const response = await appRequest.get(path);
 
@@ -210,7 +210,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 401', async () => {
       // mock an authentication/permission issue...
-      service.getFormUsers = jest.fn(() => {
+      service.getFormTeam = jest.fn(() => {
         throw new Problem(401);
       });
 
@@ -222,7 +222,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 500', async () => {
       // mock an unexpected error...
-      service.getFormUsers = jest.fn(() => {
+      service.getFormTeam = jest.fn(() => {
         throw new Error();
       });
 
@@ -236,7 +236,7 @@ describe(`${basePath}/forms`, () => {
   describe('PUT', () => {
     it('should return 200', async () => {
       // mock a success return value...
-      service.setFormUsers = jest.fn().mockReturnValue([]);
+      service.setUserForms = jest.fn().mockReturnValue([]);
 
       const response = await appRequest.put(path);
 
@@ -246,7 +246,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 401', async () => {
       // mock an authentication/permission issue...
-      service.setFormUsers = jest.fn(() => {
+      service.setUserForms = jest.fn(() => {
         throw new Problem(401);
       });
 
@@ -258,7 +258,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 500', async () => {
       // mock an unexpected error...
-      service.setFormUsers = jest.fn(() => {
+      service.setUserForms = jest.fn(() => {
         throw new Error();
       });
 
@@ -315,7 +315,8 @@ describe(`${basePath}/submissions`, () => {
       service.modifySubmissionUser = jest.fn().mockReturnValue([]);
       emailService.submissionAssigned = jest.fn().mockReturnValue([]);
       emailService.submissionUnassigned = jest.fn().mockReturnValue([]);
-      submissionService.read = jest.fn().mockReturnValue([]);
+      submissionService.read = jest.fn().mockReturnValue({ form: {} });
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
 
       const response = await appRequest.put(path);
 
@@ -325,6 +326,7 @@ describe(`${basePath}/submissions`, () => {
 
     it('should handle 401', async () => {
       // mock an authentication/permission issue...
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
       service.modifySubmissionUser = jest.fn(() => {
         throw new Problem(401);
       });
@@ -337,6 +339,7 @@ describe(`${basePath}/submissions`, () => {
 
     it('should handle 500', async () => {
       // mock an unexpected error...
+      service.getSubmissionUsers = jest.fn().mockReturnValue([]);
       service.modifySubmissionUser = jest.fn(() => {
         throw new Error();
       });

@@ -7,6 +7,7 @@ import { beforeEach, expect, vi } from 'vitest';
 import { rbacService, userService } from '~/services';
 import getRouter from '~/router';
 import ManageSubmissionUsers from '~/components/forms/submission/ManageSubmissionUsers.vue';
+import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
 import { useIdpStore } from '~/store/identityProviders';
@@ -88,6 +89,7 @@ describe('ManageSubmissionUsers.vue', () => {
     const idpStore = useIdpStore(pinia);
     setActivePinia(pinia);
     idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
     const wrapper = shallowMount(ManageSubmissionUsers, {
       props: {
         isDraft: false,
@@ -110,6 +112,91 @@ describe('ManageSubmissionUsers.vue', () => {
     expect(wrapper.vm.autocompleteLabel).toEqual(
       'trans.manageSubmissionUsers.requiredField'
     );
+  });
+
+  it('autocompleteLabel asks other users for an exact email or username', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'bceid-basic' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    expect(wrapper.vm.autocompleteLabel).toEqual(
+      'trans.manageSubmissionUsers.exactEmailOrUsername'
+    );
+  });
+
+  it('onChangeUserSearchInput searches other users by exact email or username', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'bceid-basic' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    getUsersSpy.mockImplementation(async () => ({ data: [] }));
+
+    await wrapper.vm.onChangeUserSearchInput('ab');
+    await wrapper.vm.onChangeUserSearchInput('jsmith');
+    await wrapper.vm.onChangeUserSearchInput('j.smith@example.com');
+
+    expect(getUsersSpy).toHaveBeenCalledTimes(2);
+    expect(getUsersSpy).toHaveBeenCalledWith({
+      idpCode: 'idir',
+      username: 'jsmith',
+    });
+    expect(getUsersSpy).toHaveBeenCalledWith({
+      idpCode: 'idir',
+      email: 'j.smith@example.com',
+    });
+  });
+
+  it('onChangeUserSearchInput needs 3 characters to search by part of a value', async () => {
+    const pinia = createTestingPinia({ stubActions: false });
+    const idpStore = useIdpStore(pinia);
+    setActivePinia(pinia);
+    idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
+    const wrapper = shallowMount(ManageSubmissionUsers, {
+      props: {
+        isDraft: false,
+        submissionId: SUBMISSION_ID,
+        formId: '123',
+      },
+      global: {
+        plugins: [router, pinia],
+      },
+    });
+    wrapper.vm.selectedIdp = 'idir';
+    await flushPromises();
+    wrapper.vm.userSearchResults = ['old'];
+
+    await wrapper.vm.onChangeUserSearchInput('ab');
+
+    expect(getUsersSpy).not.toHaveBeenCalled();
+    expect(wrapper.vm.userSearchResults).toEqual([]);
   });
 
   it('onChangeSelectedIdp does nothing if idp did not change, otherwise resets userSearchResults', () => {
@@ -138,6 +225,7 @@ describe('ManageSubmissionUsers.vue', () => {
     const idpStore = useIdpStore(pinia);
     setActivePinia(pinia);
     idpStore.providers = providers;
+    useAuthStore(pinia).identityProvider = { code: 'idir' };
     const wrapper = shallowMount(ManageSubmissionUsers, {
       props: {
         isDraft: false,
@@ -217,6 +305,125 @@ describe('ManageSubmissionUsers.vue', () => {
     getUsersSpy.mockReset();
   });
 
+  describe('search order and hints', () => {
+    const NOT_FOUND = 'trans.manageSubmissionUsers.userNotFoundErrMsg';
+    const user = { id: '1', fullName: 'Jane Smith' };
+    let wrapper;
+
+    // A search that answers when told to.
+    const laterSearch = () => {
+      let answer;
+      getUsersSpy.mockReturnValueOnce(
+        new Promise((resolve, reject) => (answer = { resolve, reject }))
+      );
+      return answer;
+    };
+
+    beforeEach(async () => {
+      const pinia = createTestingPinia({ stubActions: false });
+      setActivePinia(pinia);
+      useIdpStore(pinia).providers = providers;
+      useAuthStore(pinia).identityProvider = { code: 'idir' };
+      const slot = { template: '<div><slot /></div>' };
+      wrapper = mount(ManageSubmissionUsers, {
+        props: { isDraft: true, submissionId: SUBMISSION_ID, formId: '123' },
+        global: {
+          plugins: [router, pinia],
+          stubs: {
+            BaseDialog: true,
+            VDialog: slot,
+            VTooltip: slot,
+            VAutocomplete: {
+              template: '<div class="no-data"><slot name="no-data" /></div>',
+            },
+          },
+        },
+      });
+      wrapper.vm.selectedIdp = 'idir';
+      await flushPromises();
+    });
+
+    it.each([
+      ['answers', (search) => search.resolve({ data: [] })],
+      ['fails', (search) => search.reject(new Error())],
+    ])('keeps the latest results when an earlier search %s late', async (_name, finish) => {
+      const first = laterSearch();
+      const second = laterSearch();
+      const searches = [
+        wrapper.vm.onChangeUserSearchInput('smi'),
+        wrapper.vm.onChangeUserSearchInput('smith'),
+      ];
+
+      second.resolve({ data: [user] });
+      await searches[1];
+      finish(first);
+      await searches[0];
+
+      expect(wrapper.vm.userSearchResults).toEqual([user]);
+      expect(wrapper.vm.isLoadingDropdown).toBe(false);
+    });
+
+    it('ignores an earlier search that fails', async () => {
+      const first = laterSearch();
+      const second = laterSearch();
+      const searches = [
+        wrapper.vm.onChangeUserSearchInput('smi'),
+        wrapper.vm.onChangeUserSearchInput('smith'),
+      ];
+
+      first.reject(new Error());
+      await searches[0];
+      expect(wrapper.vm.isLoadingDropdown).toBe(true);
+      second.resolve({ data: [user] });
+      await searches[1];
+
+      expect(wrapper.vm.userSearchResults).toEqual([user]);
+      expect(wrapper.vm.isLoadingDropdown).toBe(false);
+    });
+
+    it.each([
+      ['the input is cleared', () => wrapper.vm.onChangeUserSearchInput('')],
+      ['the input is too short', () => wrapper.vm.onChangeUserSearchInput('sm')],
+      ['the idp changes', () => (wrapper.vm.selectedIdp = 'bceid-basic')],
+    ])('ignores an earlier search once %s', async (_name, change) => {
+      const first = laterSearch();
+      const search = wrapper.vm.onChangeUserSearchInput('smith');
+
+      change();
+      await flushPromises();
+      expect(wrapper.vm.isLoadingDropdown).toBe(false);
+      first.resolve({ data: [user] });
+      await search;
+
+      expect(wrapper.vm.userSearchResults).toEqual([]);
+    });
+
+    it('shows a hint in place of the not found message', async () => {
+      expect(wrapper.find('.no-data').html()).toContain(NOT_FOUND);
+
+      await wrapper.vm.onChangeUserSearchInput('sm');
+      expect(wrapper.find('.no-data').text()).toBe(
+        'trans.manageSubmissionUsers.searchMinLength'
+      );
+
+      await wrapper.vm.onChangeUserSearchInput('smith');
+      expect(wrapper.find('.no-data').html()).toContain(NOT_FOUND);
+    });
+
+    it.each([
+      ['jon', 'trans.manageSubmissionUsers.searchMinLength'],
+      ['john@email.', 'trans.manageSubmissionUsers.exactBCEIDSearch'],
+    ])('shows the rule of the idp for %s', async (input, message) => {
+      wrapper.vm.selectedIdp = 'bceid-basic';
+      await flushPromises();
+
+      await wrapper.vm.onChangeUserSearchInput(input);
+
+      expect(getUsersSpy).not.toHaveBeenCalled();
+      expect(wrapper.find('.no-data').text()).toBe(message);
+    });
+  });
+
   it('addUser will add user if they are not on the team otherwise addNotification', async () => {
     const pinia = createTestingPinia({ stubActions: false });
     const notificationStore = useNotificationStore(pinia);
@@ -246,12 +453,69 @@ describe('ManageSubmissionUsers.vue', () => {
     // otherwise it should try to call modifyPermissions
     wrapper.vm.userSearchSelection = {
       id: 1,
+      email: 'john@email.com',
     };
     wrapper.vm.formSubmissionUsers = [];
     await wrapper.vm.addUser();
 
     expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledTimes(1);
+    expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledWith(
+      {
+        permissions: [
+          FormPermissions.SUBMISSION_UPDATE,
+          FormPermissions.SUBMISSION_READ,
+        ],
+      },
+      { formSubmissionId: SUBMISSION_ID, userId: 1 }
+    );
+
+    wrapper.vm.userToDelete = { id: 1, email: 'john@email.com' };
+    await wrapper.vm.modifyPermissions(1, []);
+
+    expect(setSubmissionUserPermissionsSpy).toHaveBeenLastCalledWith(
+      { permissions: [] },
+      { formSubmissionId: SUBMISSION_ID, userId: 1 }
+    );
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'addUser checks the user by id when sharing is limited to the team (%s)',
+    async (isMember, saves) => {
+      const pinia = createTestingPinia({ stubActions: false });
+      setActivePinia(pinia);
+      useFormStore(pinia).form = {
+        name: 'myForm',
+        enableTeamMemberDraftShare: true,
+      };
+      const addNotificationSpy = vi
+        .spyOn(useNotificationStore(pinia), 'addNotification')
+        .mockImplementation(() => {});
+      const isAssignedSpy = vi
+        .spyOn(rbacService, 'isUserAssignedToFormTeams')
+        .mockResolvedValue({ data: isMember });
+      const wrapper = shallowMount(ManageSubmissionUsers, {
+        props: {
+          isDraft: true,
+          submissionId: SUBMISSION_ID,
+          formId: '123',
+        },
+        global: {
+          plugins: [router, pinia],
+        },
+      });
+
+      wrapper.vm.userSearchSelection = { id: 1, email: null };
+      await wrapper.vm.addUser();
+
+      expect(isAssignedSpy).toHaveBeenCalledWith({ formId: '123', userId: 1 });
+      expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledTimes(saves);
+      expect(addNotificationSpy).toHaveBeenCalledTimes(1);
+      isAssignedSpy.mockRestore();
+    }
+  );
 
   it('modifyPermissions will give a success message depending on permissions length', async () => {
     const pinia = createTestingPinia({ stubActions: false });

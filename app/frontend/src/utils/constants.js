@@ -8,6 +8,7 @@ export const ApiRoutes = Object.freeze({
   APIKEY: '/apiKey',
   FEATURES: '/features',
   FORMS: '/forms',
+  IDIR_USERS: '/cs/css/idir/users',
   RBAC: '/rbac',
   ROLES: '/roles',
   SUBMISSION: '/submissions',

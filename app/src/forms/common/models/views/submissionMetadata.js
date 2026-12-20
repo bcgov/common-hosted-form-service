@@ -1,4 +1,5 @@
 const { Model } = require('objection');
+const { likeContains } = require('../utils');
 
 class SubmissionMetadata extends Model {
   static get tableName() {
@@ -35,7 +36,7 @@ class SubmissionMetadata extends Model {
       },
       filterCreatedBy(query, value) {
         if (value) {
-          query.where('createdBy', 'ilike', `%${value}%`);
+          query.where('createdBy', 'ilike', likeContains(value));
         }
       },
       filterFormId(query, value) {
@@ -45,7 +46,7 @@ class SubmissionMetadata extends Model {
       },
       filterFormName(query, value) {
         if (value) {
-          query.where('formName', 'ilike', `%${value}%`);
+          query.where('formName', 'ilike', likeContains(value));
         }
       },
       filterFormVersionId(query, value) {

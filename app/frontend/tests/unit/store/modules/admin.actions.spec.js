@@ -369,5 +369,18 @@ describe('admin actions', () => {
         text: 'trans.store.admin.updateAPIsErrMsg',
       });
     });
+
+    it('updateExternalAPI should show why a change was refused', async () => {
+      adminService.updateExternalAPI.mockRejectedValue({
+        response: { status: 409, data: { detail: 'Reason.' } },
+      });
+      await mockStore.updateExternalAPI('id', {});
+
+      expect(addNotificationSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'trans.store.admin.updateAPIsErrMsg Reason.',
+        })
+      );
+    });
   });
 });

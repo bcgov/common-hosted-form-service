@@ -1,3 +1,4 @@
+const Problem = require('api-problem');
 const emailService = require('../email/emailService');
 const formService = require('../submission/service');
 const service = require('./service');
@@ -198,20 +199,12 @@ module.exports = {
         if (formTenantUsers) {
           response = await Promise.all(formTenantUsers.map(_mapCstarUser));
         } else {
-          response = await service.getFormUsers(req.query);
+          response = await service.getFormTeam(req.query);
         }
       } else {
         // Personal/classic CHEFS: look up form team members from local DB.
-        response = await service.getFormUsers(req.query);
+        response = await service.getFormTeam(req.query);
       }
-      res.status(200).json(response);
-    } catch (error) {
-      next(error);
-    }
-  },
-  setFormUsers: async (req, res, next) => {
-    try {
-      const response = await service.setFormUsers(req.query.formId, req.query.userId, req.body, req.currentUser);
       res.status(200).json(response);
     } catch (error) {
       next(error);
@@ -235,15 +228,23 @@ module.exports = {
   },
   setSubmissionUserPermissions: async (req, res, next) => {
     try {
-      const submission = await formService.read(req.query.formSubmissionId, req.currentUser);
-      const response = await service.modifySubmissionUser(req.query.formSubmissionId, req.query.userId, req.body, req.currentUser);
-      if (req.body && Array.isArray(req.body.permissions) && req.query.selectedUserEmail) {
-        // Check if we are adding or removing a user from the draft invite list. empty permissions signifies that we are removing permissions from a user.
-        if (req.body.permissions.length) {
-          emailService.submissionAssigned(submission.form.id, response[0], req.query.selectedUserEmail, req.headers.referer);
-        } else {
-          emailService.submissionUnassigned(submission.form.id, response[0], req.query.selectedUserEmail, req.headers.referer);
-        }
+      const { formSubmissionId, userId } = req.query;
+      const permissions = req.body?.permissions;
+      const adding = permissions?.length > 0;
+
+      const { form } = await formService.read(formSubmissionId);
+      if (adding && form.enableTeamMemberDraftShare && !(await service.isFormMember(req, form.id, { id: userId }))) {
+        throw new Problem(422, { detail: 'This draft can only be shared with members of the form.' });
+      }
+
+      const before = await service.getSubmissionUsers({ formSubmissionId, userId });
+      const response = await service.modifySubmissionUser(formSubmissionId, userId, permissions, req.currentUser);
+
+      // A removed user is only in `before`
+      const email = [...before, ...response].find((row) => row.userId === userId.toLowerCase())?.user?.email;
+      if (email) {
+        const notify = adding ? emailService.submissionAssigned : emailService.submissionUnassigned;
+        notify(form.id, { formSubmissionId }, email, req.headers.referer);
       }
       res.status(200).json(response);
     } catch (error) {
@@ -276,24 +277,13 @@ module.exports = {
     }
   },
   isUserPartOfFormTeams: async (req, res, next) => {
-    let result = true;
     try {
-      const { formId, email } = req.query;
+      const { formId, userId, email } = req.query;
+      let target;
+      if (uuid.validate(userId)) target = { id: userId };
+      else if (email && typeof email === 'string') target = { email };
 
-      // For tenanted forms with group assignments, validate against CSTAR groups.
-      // Returns null when the form has no groups → fall through to CHEFS team check.
-      if (formId && email) {
-        const groupCheck = await tenantService.isUserInFormGroups(req, formId, email);
-        if (groupCheck !== null) {
-          return res.status(200).json(groupCheck);
-        }
-      }
-
-      // Personal / classic CHEFS: check whether the user is a form team member.
-      const response = await service.getFormUsers(req.query);
-      if (Array.isArray(response) && response.length === 0) {
-        result = false;
-      }
+      const result = !!(formId && target) && (await service.isFormMember(req, formId, target));
       res.status(200).json(result);
     } catch (error) {
       next(error);

@@ -1577,10 +1577,16 @@ describe('TenantService', () => {
   describe('isUserInFormGroups', () => {
     const formId = 'form-abc';
     const tenantId = '0d3f5d5f-1a2b-4c3d-9e8f-112233445566';
-    const targetEmail = 'target@example.com';
+    const target = { email: 'target@example.com' };
     const req = { headers: { authorization: 'Bearer testtoken' }, currentUser: {} };
     const listTenantUsersPath = config.get('cstar.listTenantUsersPath');
     const apiUrl = `${endpoint}${listTenantUsersPath.replace('{tenantId}', tenantId)}`;
+    const mockUsers = (rows) => {
+      const query = { where: jest.fn().mockResolvedValue(rows), modify: jest.fn().mockResolvedValue(rows) };
+      User.query.mockReturnValue(query);
+      return query;
+    };
+
     beforeEach(() => {
       jwtService.getBearerToken.mockReturnValue('testtoken');
     });
@@ -1597,7 +1603,7 @@ describe('TenantService', () => {
         }),
       });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBeNull();
     });
@@ -1614,7 +1620,7 @@ describe('TenantService', () => {
         }),
       });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBe(true);
     });
@@ -1631,7 +1637,7 @@ describe('TenantService', () => {
         }),
       });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBeNull();
     });
@@ -1647,18 +1653,17 @@ describe('TenantService', () => {
           first: jest.fn().mockResolvedValue({ formId, tenantId }),
         }),
       });
-      User.query.mockReturnValue({
-        where: jest.fn().mockReturnValue({
-          first: jest.fn().mockResolvedValue(null),
-        }),
-      });
+      mockUsers([]);
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBe(false);
     });
 
-    it('should return true when target user is in one of the form groups', async () => {
+    it.each([
+      [{ email: 'target@example.com' }, 'modify', ['filterEmail', 'target@example.com', true, false]],
+      [{ id: 'target-id' }, 'where', ['id', 'target-id']],
+    ])('should return true when any user found by %j is in one of the form groups', async (target, method, args) => {
       FormGroup.query.mockReturnValue({
         where: jest.fn().mockReturnValue({
           select: jest.fn().mockResolvedValue([{ groupId: 'group-1' }, { groupId: 'group-2' }]),
@@ -1669,18 +1674,56 @@ describe('TenantService', () => {
           first: jest.fn().mockResolvedValue({ formId, tenantId }),
         }),
       });
-      User.query.mockReturnValue({
-        where: jest.fn().mockReturnValue({
-          first: jest.fn().mockResolvedValue({ idpUserId: 'target-sso-id' }),
-        }),
-      });
+      const query = mockUsers([{ idpUserId: null }, { idpUserId: 'unlisted-sso-id' }, { idpUserId: 'target-sso-id' }]);
       mockAxios.onGet(apiUrl).reply(200, {
         data: { users: [{ ssoUser: { ssoUserId: 'target-sso-id' } }, { ssoUser: { ssoUserId: 'other-sso-id' } }] },
       });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBe(true);
+      expect(query[method]).toBeCalledWith(...args);
+    });
+
+    it.each([[{ id: undefined }], [{ id: '' }], [{ email: undefined }], [{}]])('should return false for the target %j', async (target) => {
+      FormGroup.query.mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          select: jest.fn().mockResolvedValue([{ groupId: 'group-1' }]),
+        }),
+      });
+      FormTenant.query.mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          first: jest.fn().mockResolvedValue({ formId, tenantId }),
+        }),
+      });
+      const query = mockUsers([{ idpUserId: 'target-sso-id' }]);
+      mockAxios.onGet(apiUrl).reply(200, { data: { users: [{ ssoUser: { ssoUserId: 'target-sso-id' } }] } });
+
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
+
+      expect(result).toBe(false);
+      expect(query.where).not.toBeCalled();
+      expect(query.modify).not.toBeCalled();
+    });
+
+    it('should return false when the target user has no idpUserId', async () => {
+      FormGroup.query.mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          select: jest.fn().mockResolvedValue([{ groupId: 'group-1' }]),
+        }),
+      });
+      FormTenant.query.mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          first: jest.fn().mockResolvedValue({ formId, tenantId }),
+        }),
+      });
+      mockUsers([{ idpUserId: null }]);
+      mockAxios.onGet(apiUrl).reply(200, { data: { users: [{ ssoUser: { ssoUserId: null } }] } });
+
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
+
+      expect(result).toBe(false);
+      expect(mockAxios.history.get).toHaveLength(0);
     });
 
     it('should return false when target user is not in any form group', async () => {
@@ -1694,16 +1737,12 @@ describe('TenantService', () => {
           first: jest.fn().mockResolvedValue({ formId, tenantId }),
         }),
       });
-      User.query.mockReturnValue({
-        where: jest.fn().mockReturnValue({
-          first: jest.fn().mockResolvedValue({ idpUserId: 'target-sso-id' }),
-        }),
-      });
+      mockUsers([{ idpUserId: 'target-sso-id' }]);
       mockAxios.onGet(apiUrl).reply(200, {
         data: { users: [{ ssoUser: { ssoUserId: 'other-sso-id' } }] },
       });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBe(false);
     });
@@ -1719,14 +1758,10 @@ describe('TenantService', () => {
           first: jest.fn().mockResolvedValue({ formId, tenantId }),
         }),
       });
-      User.query.mockReturnValue({
-        where: jest.fn().mockReturnValue({
-          first: jest.fn().mockResolvedValue({ idpUserId: 'target-sso-id' }),
-        }),
-      });
+      mockUsers([{ idpUserId: 'target-sso-id' }]);
       mockAxios.onGet(apiUrl).reply(500, { error: 'Internal Server Error' });
 
-      const result = await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      const result = await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(result).toBe(false);
     });
@@ -1742,14 +1777,10 @@ describe('TenantService', () => {
           first: jest.fn().mockResolvedValue({ formId, tenantId }),
         }),
       });
-      User.query.mockReturnValue({
-        where: jest.fn().mockReturnValue({
-          first: jest.fn().mockResolvedValue({ idpUserId: 'target-sso-id' }),
-        }),
-      });
+      mockUsers([{ idpUserId: 'target-sso-id' }]);
       mockAxios.onGet(apiUrl).reply(200, { data: { users: [] } });
 
-      await tenantService.isUserInFormGroups(req, formId, targetEmail);
+      await tenantService.isUserInFormGroups(req, formId, target);
 
       expect(mockAxios.history.get).toHaveLength(1);
       expect(mockAxios.history.get[0].url).toBe(apiUrl);

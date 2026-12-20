@@ -25,6 +25,7 @@ export default class Component extends FieldComponent {
       },
       searchDebounce: 300,
       minSearch: 2,
+      // Released embed builds read this, and fail to load the form without it.
       apiEndpoint: `${import.meta.env.VITE_FRONTEND_BASEPATH}/api/v1/cs/css/idir/users`,
     }, ...extend);
   }
@@ -247,6 +248,13 @@ export default class Component extends FieldComponent {
 
   // Execute the API search
   executeSearch(params) {
+    // set by the viewer and the designer
+    const searchUsers = this.options?.componentOptions?.idirusers?.searchUsers;
+    if (!searchUsers) {
+      this.setCustomValidity('User search is not available here.');
+      return;
+    }
+
     const queryString = params.toString();
     if (queryString === this.lastQuery && this.pendingRequest) {
       return;
@@ -256,26 +264,24 @@ export default class Component extends FieldComponent {
     this.pendingRequest = true;
     this.setCustomValidity('');
 
-    const url = `${this.component.apiEndpoint}?${queryString}`;
-
-    fetch(url, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' }
-    })
-    .then(response => response.json())
-    .then(data => {
+    searchUsers(params)
+    .then(response => {
       this.pendingRequest = false;
-      if (data) this.searchResultsData = _.get(data, 'data') || [];
+      this.searchResultsData = _.get(response, 'data.data') || [];
       if (this.searchResultsData.length == 0) {
         this.setCustomValidity('Your search returns 0 results.');
       }
       this.renderSearchResults();
     })
     .catch(err => {
-      console.error('Error in search:', err);
+      console.error('Error in search:', err?.message);
       this.pendingRequest = false;
       this.searchResultsData = [];
-      this.setCustomValidity(err);
+      this.setCustomValidity(
+        [401, 403].includes(err?.response?.status)
+          ? 'Sign in with IDIR to search for users.'
+          : 'The search failed. Please try again.'
+      );
       this.renderSearchResults();
     });
   }

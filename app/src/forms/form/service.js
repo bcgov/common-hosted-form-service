@@ -987,6 +987,11 @@ const service = {
     }
     throw err;
   },
+  _checkDraftAllowed: (form, data) => {
+    if (data.draft && !form.enableSubmitterDraft) {
+      throw new Problem(403, { detail: 'This form does not allow saving drafts.', code: 'DRAFTS_DISABLED' });
+    }
+  },
   createSubmission: async (formVersionId, data, currentUser, options = {}) => {
     let trx;
     let result;
@@ -997,6 +1002,8 @@ const service = {
       const formVersion = await service.readVersion(formVersionId);
       const form = await service.readForm(formVersion.formId);
       const { identityProviders } = form;
+
+      service._checkDraftAllowed(form, data);
 
       // queuedAt is client-supplied; only trust it for a genuine offline replay
       // (Dedup-Key present on an offline-enabled form). See _resolveQueuedAt.

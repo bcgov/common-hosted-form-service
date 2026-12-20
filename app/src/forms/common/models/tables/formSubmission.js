@@ -2,6 +2,7 @@ const { Model } = require('objection');
 const { Timestamps } = require('../mixins');
 const { Regex } = require('../../constants');
 const stamps = require('../jsonSchema').stamps;
+const { likeContains } = require('../utils');
 
 class FormSubmission extends Timestamps(Model) {
   static get tableName() {
@@ -12,7 +13,7 @@ class FormSubmission extends Timestamps(Model) {
     return {
       filterCreatedBy(query, value) {
         if (value) {
-          query.where('createdBy', 'ilike', `%${value}%`);
+          query.where('createdBy', 'ilike', likeContains(value));
         }
       },
       filterFormVersionId(query, value) {

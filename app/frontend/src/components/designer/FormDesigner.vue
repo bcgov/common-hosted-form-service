@@ -2,7 +2,7 @@
 import { FormBuilder } from '@formio/vue';
 import { compare, applyPatch, deepClone } from 'fast-json-patch';
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -12,6 +12,10 @@ import { exportFormSchema, importFormSchemaFromFile } from '~/composables/form';
 import formioIl8next from '~/internationalization/trans/formio/formio.json';
 import templateExtensions from '~/plugins/templateExtensions';
 import { formService, userService } from '~/services';
+import {
+  PROXY_DATA_HEADER,
+  PROXY_HEADERS_REFRESH_MS,
+} from '~/services/formService';
 import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
@@ -89,21 +93,34 @@ watch(locale, (value) => {
   }
 });
 
+let proxyHeadersTimer;
+let isUnmounted = false;
+
 onMounted(async () => {
+  // load up headers for any External API calls
+  // from components (component makes calls during design phase).
+  sessionStorage.removeItem(PROXY_DATA_HEADER);
+  proxyHeadersTimer = setInterval(
+    () => setProxyHeaders({ isRefresh: true }),
+    PROXY_HEADERS_REFRESH_MS
+  );
+  await setProxyHeaders();
   if (properties.formId) {
     await formStore.fetchForm(properties.formId);
     await getFormSchema();
   }
 
-  // load up headers for any External API calls
-  // from components (component makes calls during design phase).
-  await setProxyHeaders();
   if (!properties.formId) {
     // We are creating a new form, so we obtain the original schema here.
     // Feature flags for the empty (new-form) context are resolved up front by
     // Create.vue, so no allowlist-gated control leaks in from a prior form.
     patch.value.originalSchema = deepClone(formSchema.value);
   }
+});
+
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  clearInterval(proxyHeadersTimer);
 });
 
 const designerOptions = computed(() => {
@@ -126,6 +143,11 @@ const designerOptions = computed(() => {
     language: locale.value ? locale.value : 'en',
     i18n: formioIl8next,
     templates: templateExtensions,
+    componentOptions: {
+      idirusers: {
+        searchUsers: userService.searchIdirUsers,
+      },
+    },
     evalContext: {
       token: tokenParsed.value,
       user: user.value,
@@ -479,18 +501,19 @@ async function schemaUpdateExistingDraft() {
   });
 }
 // ----------------------------------------------------------------------------------/ Saving the Schema
-async function setProxyHeaders() {
+async function setProxyHeaders({ isRefresh = false } = {}) {
   try {
     let response = await formService.getProxyHeaders({
       formId: properties.formId,
       versionId: properties.versionId,
     });
+    // A response that arrives after unmount belongs to a form no longer shown.
+    if (isUnmounted) return;
     // error checking for response
-    sessionStorage.setItem(
-      'X-CHEFS-PROXY-DATA',
-      response.data['X-CHEFS-PROXY-DATA']
-    );
+    sessionStorage.setItem(PROXY_DATA_HEADER, response.data[PROXY_DATA_HEADER]);
   } catch (error) {
+    // Only the first request reports a failure.
+    if (isRefresh) return;
     notificationStore.addNotification({
       text: 'Failed to set proxy headers',
       consoleError: error,

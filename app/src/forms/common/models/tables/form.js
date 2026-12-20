@@ -2,6 +2,7 @@ const { Model } = require('objection');
 const { Timestamps } = require('../mixins');
 const { Regex } = require('../../constants');
 const stamps = require('../jsonSchema').stamps;
+const { likeContains } = require('../utils');
 
 class Form extends Timestamps(Model) {
   static get tableName() {
@@ -102,13 +103,13 @@ class Form extends Timestamps(Model) {
       filterName(query, value) {
         if (value) {
           // ilike is postgres case insensitive like
-          query.where('name', 'ilike', `%${value}%`);
+          query.where('name', 'ilike', likeContains(value));
         }
       },
       filterDescription(query, value) {
         if (value) {
           // ilike is postgres case insensitive like
-          query.where('description', 'ilike', `%${value}%`);
+          query.where('description', 'ilike', likeContains(value));
         }
       },
       filterActive(query, value) {

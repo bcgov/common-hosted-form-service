@@ -93,6 +93,12 @@
         "dailyLimitRestrictedUser": "300",
         "limitUser": "150",
         "dailyLimitUser": "500"
+      },
+      "receipt": {
+        "windowMs": "600000",
+        "limit": "20",
+        "dailyWindowMs": "86400000",
+        "dailyLimit": "100"
       }
     },
     "encryption": {

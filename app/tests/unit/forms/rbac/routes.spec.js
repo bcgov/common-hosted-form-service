@@ -55,6 +55,8 @@ userAccess.hasSubmissionPermissions = jest.fn(() => {
 //
 
 const router = require('../../../../src/forms/rbac/routes');
+const formRoles = userAccess.hasFormRoles.mock.calls.map(([roles]) => roles);
+const formPermissions = userAccess.hasFormPermissions.mock.calls.map(([permissions]) => permissions);
 const basePath = '/rbac';
 const app = expressHelper(basePath, router);
 const appRequest = request(app);
@@ -133,6 +135,14 @@ describe(`${basePath}/current/submissions`, () => {
   });
 });
 
+it('limits each change of form roles to owners and team managers', () => {
+  expect(formRoles).toEqual(new Array(3).fill(['owner', 'team_manager']));
+});
+
+it('needs the team permissions to read or change form roles', () => {
+  expect(formPermissions.slice(0, 5)).toEqual([['team_read'], ['team_update'], ['team_update'], ['team_update'], ['form_read']]);
+});
+
 describe(`${basePath}/forms`, () => {
   const path = `${basePath}/forms`;
 
@@ -154,20 +164,20 @@ describe(`${basePath}/forms`, () => {
   });
 
   it('should have correct middleware for PUT', async () => {
-    controller.setFormUsers = jest.fn((_req, res) => {
+    controller.setUserForms = jest.fn((_req, res) => {
       res.sendStatus(200);
     });
 
     await appRequest.put(path);
 
-    expect(controller.setFormUsers).toBeCalledTimes(1);
+    expect(controller.setUserForms).toBeCalledTimes(1);
     expect(hasFormPermissionsMock).toBeCalledTimes(1);
-    expect(hasFormRolesMock).toBeCalledTimes(0);
+    expect(hasFormRolesMock).toBeCalledTimes(1);
     expect(hasSubmissionPermissionsMock).toBeCalledTimes(0);
     expect(mockJwtServiceProtect).toBeCalledTimes(0);
     expect(userAccess.currentUser).toBeCalledTimes(1);
     expect(userAccess.hasRoleDeletePermissions).toBeCalledTimes(0);
-    expect(userAccess.hasRoleModifyPermissions).toBeCalledTimes(0);
+    expect(userAccess.hasRoleModifyPermissions).toBeCalledTimes(1);
   });
 });
 

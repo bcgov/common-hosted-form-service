@@ -610,4 +610,30 @@ describe('ExternalAPIs.vue', () => {
       text: 'trans.externalAPI.createError',
     });
   });
+
+  it.each([
+    [123, 'externalAPIUpdate', 'trans.externalAPI.editError'],
+    [null, 'externalAPICreate', 'trans.externalAPI.createError'],
+  ])('saveItem should show why the settings were refused (id %s)', async (id, method, message) => {
+    vi.spyOn(formService, method).mockRejectedValue({
+      response: { status: 422, data: { title: 'Reason.' } },
+    });
+    externalAPIListSpy.mockResolvedValue({ data: [] });
+    externalAPIStatusCodesSpy.mockResolvedValue({ data: [] });
+    const wrapper = shallowMount(ExternalAPIs, {
+      global: { plugins: [pinia], stubs: STUBS },
+    });
+    await flushPromises();
+    addNotificationSpy.mockReset();
+    wrapper.vm.externalApisForm = {
+      validate: vi.fn().mockResolvedValue({ valid: true }),
+    };
+    wrapper.vm.editDialog = { item: { id } };
+
+    await wrapper.vm.saveItem();
+
+    expect(addNotificationSpy).toBeCalledWith(
+      expect.objectContaining({ text: `${message} Reason.` })
+    );
+  });
 });

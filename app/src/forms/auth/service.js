@@ -7,7 +7,12 @@ const { queryUtils } = require('../common/utils');
 const idpService = require('../../components/idpService');
 const tenantService = require('../../components/tenantService');
 
-const FORM_SUBMITTER = require('../common/constants').Permissions.FORM_SUBMITTER;
+const { Permissions } = require('../common/constants');
+
+const { FORM_SUBMITTER } = Permissions;
+
+// The permissions a user can hold on a single submission.
+const SUBMISSION_USER_PERMISSIONS = new Set([Permissions.SUBMISSION_CREATE, Permissions.SUBMISSION_DELETE, Permissions.SUBMISSION_READ, Permissions.SUBMISSION_UPDATE]);
 
 const service = {
   createUser: async (data) => {
@@ -343,11 +348,9 @@ const service = {
   // -------------------------------------------------------------------------------------------------------------
   checkSubmissionPermission: async (currentUser, submissionId, permissions) => {
     if (currentUser.public) return false;
-    return FormSubmissionUserPermissions.query()
-      .modify('filterSubmissionId', submissionId)
-      .modify('filterUserId', currentUser.id)
-      .modify('filterByPermissions', permissions)
-      .first();
+    const allowed = permissions.filter((p) => SUBMISSION_USER_PERMISSIONS.has(p));
+    if (!allowed.length) return false;
+    return FormSubmissionUserPermissions.query().modify('filterSubmissionId', submissionId).modify('filterUserId', currentUser.id).modify('filterByPermissions', allowed).first();
   },
 
   getSubmissionForm: async (submissionId) => {

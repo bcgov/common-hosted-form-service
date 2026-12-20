@@ -411,7 +411,8 @@ module.exports = {
    */
   draftTemplateUploadAndRender: async (req, res, next) => {
     try {
-      const templateBody = { ...req.body.template, data: req.body.submission.data };
+      const { options, template } = req.body.template ?? {};
+      const templateBody = { options, template, data: req.body.submission.data };
       const { data, headers, status } = await docGenService.templateUploadAndRender({
         formId: req.params.formId,
         tenantId: req.currentUser?.tenantId,

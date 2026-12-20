@@ -1,7 +1,10 @@
+const Problem = require('api-problem');
+
 const { encryptionService } = require('../../components/encryptionService');
 const jwtService = require('../../components/jwtService');
 const ProxyServiceError = require('./error');
-const { ExternalAPI, SubmissionMetadata } = require('../../forms/common/models');
+const { ExternalAPI, Form, SubmissionMetadata } = require('../../forms/common/models');
+const { isCustomHeaderName, isUrlWithin } = require('../../forms/common/utils');
 const formMetadataService = require('../../forms/form/formMetadata/service');
 
 const headerValue = (headers, key) => {
@@ -16,6 +19,16 @@ const headerValue = (headers, key) => {
   }
 };
 
+// Proxy headers are accepted for this long after they are issued.
+const HEADER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const addConfiguredHeader = (headers, name, value) => {
+  if (!isCustomHeaderName(name)) {
+    throw new ProxyServiceError('The External API is configured with a header name that is not valid or is reserved.');
+  }
+  headers[name] = value;
+};
+
 const trimLeadingSlashes = (str) => str.replace(/^\/+|\$/g, '');
 const trimTrailingSlashes = (str) => str.replace(/\/+$/g, '');
 
@@ -24,15 +37,15 @@ const service = {
     let formId = payload['formId'];
     let versionId = payload['versionId'];
     let submissionId = payload['submissionId'];
-    // when we are provided with a submission id (ex. submitting a draft submission)
-    // we need to fetch the related form and version id (if not provided)
+    // A submission's form and version replace any given in the payload.
     if (submissionId) {
       const meta = await SubmissionMetadata.query().where('submissionId', submissionId).first();
-      if (meta) {
-        formId = meta.formId;
-        versionId = meta.formVersionId;
-        submissionId = meta.submissionId;
+      if (!meta) {
+        throw new Problem(404, { detail: 'Submission not found.' });
       }
+      formId = meta.formId;
+      versionId = meta.formVersionId;
+      submissionId = meta.submissionId;
     }
     return {
       formId: formId,
@@ -60,6 +73,7 @@ const service = {
       email: currentUser.email,
       idp: currentUser.idp,
       token: token,
+      issuedAt: Date.now(),
     };
     const encryptedHeaderData = encryptionService.encryptProxy(headerData);
     return {
@@ -68,33 +82,49 @@ const service = {
   },
   readProxyHeaders: async (headers) => {
     const encryptedHeaderData = headerValue(headers, 'X-CHEFS-PROXY-DATA');
-    if (encryptedHeaderData) {
-      //error check that we can decrypt it and it contains expected data...
-      try {
-        const decryptedHeaderData = encryptionService.decryptProxy(encryptedHeaderData);
-        const data = JSON.parse(decryptedHeaderData);
-        return data;
-      } catch (error) {
-        throw new ProxyServiceError(`Could not decrypt proxy headers: ${error.message}`);
-      }
-    } else {
+    if (!encryptedHeaderData) {
       throw new ProxyServiceError('X-CHEFS-PROXY-DATA headers not found or empty.');
     }
+
+    let data;
+    try {
+      data = JSON.parse(encryptionService.decryptProxy(encryptedHeaderData));
+    } catch (error) {
+      throw new ProxyServiceError(`Could not decrypt proxy headers: ${error.message}`);
+    }
+
+    const issuedAt = data?.issuedAt;
+    if (typeof issuedAt !== 'number' || Date.now() - issuedAt > HEADER_MAX_AGE_MS) {
+      throw new ProxyServiceError('X-CHEFS-PROXY-DATA has expired.');
+    }
+
+    return data;
   },
   getExternalAPI: async (headers, proxyHeaderInfo) => {
     const externalApiName = headerValue(headers, 'X-CHEFS-EXTERNAL-API-NAME');
-    if (externalApiName) {
-      const externalAPI = await ExternalAPI.query().modify('findByFormIdAndName', proxyHeaderInfo['formId'], externalApiName).first().throwIfNotFound();
-      return externalAPI;
-    } else {
+    if (!externalApiName) {
       throw new ProxyServiceError('X-CHEFS-EXTERNAL-API-NAME header not found or empty.');
     }
+    if (!proxyHeaderInfo?.formId) {
+      throw new ProxyServiceError('X-CHEFS-PROXY-DATA has no form.');
+    }
+
+    return ExternalAPI.query()
+      .modify('findByFormIdAndName', proxyHeaderInfo.formId, externalApiName)
+      .whereIn('formId', Form.query().select('id').where('active', true))
+      .first()
+      .throwIfNotFound();
   },
   createExternalAPIUrl: (headers, endpointUrl) => {
     //check incoming request headers for path to add to the endpoint url
     const path = headerValue(headers, 'X-CHEFS-EXTERNAL-API-PATH');
     if (path) {
-      return `${trimTrailingSlashes(endpointUrl)}/${trimLeadingSlashes(path)}`;
+      const baseUrl = trimTrailingSlashes(endpointUrl);
+      const url = `${baseUrl}/${trimLeadingSlashes(path)}`;
+      if (!isUrlWithin(baseUrl, url)) {
+        throw new ProxyServiceError('X-CHEFS-EXTERNAL-API-PATH is not within the External API endpoint url.');
+      }
+      return url;
     }
     return endpointUrl;
   },
@@ -104,7 +134,7 @@ const service = {
     await formMetadataService.addHeader(proxyHeaderInfo['formId'], result);
 
     if (externalAPI.sendApiKey) {
-      result[externalAPI.apiKeyHeader] = externalAPI.apiKey;
+      addConfiguredHeader(result, externalAPI.apiKeyHeader, externalAPI.apiKey);
     }
     if (externalAPI.sendUserToken) {
       if (!proxyHeaderInfo || !proxyHeaderInfo.token) {
@@ -112,7 +142,7 @@ const service = {
         throw new ProxyServiceError('Cannot create user token headers for External API without populated proxy header info token.');
       }
       const val = externalAPI.userTokenBearer ? `Bearer ${proxyHeaderInfo['token']}` : proxyHeaderInfo['token'];
-      result[externalAPI.userTokenHeader] = val;
+      addConfiguredHeader(result, externalAPI.userTokenHeader, val);
     }
     if (externalAPI.sendUserInfo) {
       if (!proxyHeaderInfo || !proxyHeaderInfo.idp) {

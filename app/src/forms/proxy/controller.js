@@ -2,6 +2,7 @@ const service = require('./service');
 const jwtService = require('../../components/jwtService');
 const axios = require('axios');
 const { ExternalAPIStatuses } = require('../common/constants');
+const { isUrlWithin } = require('../common/utils');
 const Problem = require('api-problem');
 const ProxyServiceError = require('./error');
 const { NotFoundError } = require('objection');
@@ -32,6 +33,12 @@ module.exports = {
       }
       let axiosInstance = axios.create({
         headers: extHeaders,
+        // a redirect must stay within the configured url
+        beforeRedirect: ({ href }) => {
+          if (!isUrlWithin(extAPI.endpointUrl, href)) {
+            throw new Error('External API redirected outside its configured URL.');
+          }
+        },
       });
       // call the external api
       const { data, status } = await axiosInstance.get(extUrl).catch(function (err) {
@@ -40,6 +47,8 @@ module.exports = {
           // The request was made and the server responded with a status code
           // that falls out of the range of 2xx
           log.warn(`Error returned from the external API': ${message}`);
+        } else if (err.code === 'ERR_FR_REDIRECTION_FAILURE') {
+          log.warn(`External API redirect not followed: ${message}`);
         } else if (err.request) {
           message = 'External API call made, no response received.';
           log.warn(message);

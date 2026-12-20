@@ -8,6 +8,7 @@ import { formService, rbacService } from '~/services';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
 import { NotificationTypes, Regex } from '~/utils/constants';
+import { withRefusalReason } from '~/utils/errorUtils';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 
@@ -75,7 +76,10 @@ async function requestReceipt() {
       });
     } catch (error) {
       notificationStore.addNotification({
-        text: t('trans.requestReceipt.sendingEmailErrMsg'),
+        text: withRefusalReason(
+          t('trans.requestReceipt.sendingEmailErrMsg'),
+          error
+        ),
         consoleError: t('trans.requestReceipt.sendingEmailConsErrMsg', {
           to: to.value,
           error: error,

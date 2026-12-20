@@ -1,11 +1,18 @@
 const Problem = require('api-problem');
 
+const _ = require('lodash');
 const uuid = require('uuid');
-const { ExternalAPIStatuses } = require('../../common/constants');
+const { ExternalAPIStatuses, Regex } = require('../../common/constants');
 
 const { ExternalAPI, ExternalAPIStatusCode, Form, AdminExternalAPI } = require('../../common/models');
 
+const { isCustomHeaderName, isUrlWithin } = require('../../common/utils');
 const { ENCRYPTION_ALGORITHMS } = require('../../../components/encryptionService');
+
+const MINISTRY = new RegExp(Regex.MINISTRY);
+
+// The fields a request sets. The rest come from the route or the server.
+const REQUEST_FIELDS = ['name', 'endpointUrl', 'sendApiKey', 'apiKeyHeader', 'apiKey', 'sendUserToken', 'userTokenHeader', 'userTokenBearer', 'sendUserInfo'];
 
 const service = {
   // -----------------------------------------------------------------------------
@@ -35,14 +42,24 @@ const service = {
       if (!data.apiKeyHeader || !data.apiKey) {
         throw new Problem(422, `'apiKeyHeader' and 'apiKey' are required when 'sendApiKey' is true.`);
       }
+      if (!isCustomHeaderName(data.apiKeyHeader)) {
+        throw new Problem(422, `'apiKeyHeader' must be a valid header name that is not reserved.`);
+      }
     }
     if (data.sendUserToken) {
       if (!data.userTokenHeader) {
         throw new Problem(422, `'userTokenHeader' is required when 'sendUserToken' is true.`);
       }
+      if (!isCustomHeaderName(data.userTokenHeader)) {
+        throw new Problem(422, `'userTokenHeader' must be a valid header name that is not reserved.`);
+      }
     }
-    if (!data.endpointUrl || (data.endpointUrl && !(data.endpointUrl.startsWith('https://') || data.endpointUrl.startsWith('http://')))) {
+    if (typeof data.endpointUrl !== 'string' || !(data.endpointUrl.startsWith('https://') || data.endpointUrl.startsWith('http://'))) {
       throw new Problem(422, `'endpointUrl' is required and must start with 'http://' or 'https://'`);
+    }
+    const url = URL.parse(data.endpointUrl);
+    if (!url || url.username || url.password) {
+      throw new Problem(422, `'endpointUrl' must be a valid URL with no username or password.`);
     }
   },
 
@@ -63,46 +80,44 @@ const service = {
     }
   },
 
-  _updateAllPreApproved: async (formId, data, trx) => {
-    let result = 0;
-    const form = await Form.query().findById(formId);
-    const delimiter = '?';
-    const baseUrl = data.endpointUrl.split(delimiter)[0];
-    // check if there are matching api endpoints for the same ministry as our form that have been previously approved.
-    const approvedApis = await AdminExternalAPI.query(trx)
-      .where('endpointUrl', 'ilike', `${baseUrl}%`)
-      .andWhere('ministry', form.ministry)
-      .andWhere('code', ExternalAPIStatuses.APPROVED);
-    if (approvedApis && approvedApis.length) {
-      // ok, since we've already approved a matching api endpoint, make sure others on this form are approved too.
-      result = await ExternalAPI.query(trx)
-        .patch({ code: ExternalAPIStatuses.APPROVED })
-        .where('endpointUrl', 'ilike', `${baseUrl}%`)
-        .andWhere('formId', formId)
-        .andWhere('code', ExternalAPIStatuses.SUBMITTED);
+  // Approves a submitted record if an approved record of the same ministry has
+  // its url, or one above it. A form with no ministry uses its own records. A
+  // record that can send user tokens waits for an administrator.
+  _approveKnownUrl: async (externalAPIId, trx) => {
+    const record = await ExternalAPI.query(trx).findById(externalAPIId);
+    if (record.code !== ExternalAPIStatuses.SUBMITTED || record.allowSendUserToken) {
+      return;
     }
-    return result;
+    const { ministry } = await Form.query(trx).findById(record.formId);
+    const scope = MINISTRY.test(ministry) ? { ministry } : { formId: record.formId };
+    const approved = await AdminExternalAPI.query(trx)
+      .select('endpointUrl')
+      .where({ ...scope, code: ExternalAPIStatuses.APPROVED });
+    if (approved.some((api) => isUrlWithin(api.endpointUrl, record.endpointUrl))) {
+      await ExternalAPI.query(trx).patch({ code: ExternalAPIStatuses.APPROVED }).where('id', externalAPIId);
+    }
   },
 
   createExternalAPI: async (formId, data, currentUser) => {
     service.validateExternalAPI(data);
 
-    data.id = uuid.v4();
-    // always create as SUBMITTED.
-    data.code = ExternalAPIStatuses.SUBMITTED;
+    const record = {
+      ..._.pick(data, REQUEST_FIELDS),
+      id: uuid.v4(),
+      formId: formId,
+      // always create as SUBMITTED.
+      code: ExternalAPIStatuses.SUBMITTED,
+      createdBy: currentUser.usernameIdp,
+    };
     // ensure that new records don't send user tokens.
-    service.checkAllowSendUserToken(data, false);
+    service.checkAllowSendUserToken(record, false);
     let trx;
     try {
       trx = await ExternalAPI.startTransaction();
-      await ExternalAPI.query(trx).insert({
-        ...data,
-        createdBy: currentUser.usernameIdp,
-      });
-      // any urls on this form pre-approved?
-      await service._updateAllPreApproved(formId, data, trx);
+      await ExternalAPI.query(trx).insert(record);
+      await service._approveKnownUrl(record.id, trx);
       await trx.commit();
-      return ExternalAPI.query().findById(data.id);
+      return ExternalAPI.query().findById(record.id);
     } catch (err) {
       if (trx) await trx.rollback();
       throw err;
@@ -112,38 +127,30 @@ const service = {
   updateExternalAPI: async (formId, externalAPIId, data, currentUser) => {
     service.validateExternalAPI(data);
 
-    const existing = await ExternalAPI.query().modify('findByIdAndFormId', externalAPIId, formId).first().throwIfNotFound();
-
-    // let's use a different method for the administrators to update status code and allow send user token
-    // this method should not change the status code
-    data.code = existing.code;
-    if (existing.endpointUrl.split('?')[0] !== data.endpointUrl.split('?')[0]) {
-      // url changed, so save as SUBMITTED.
-      data.code = ExternalAPIStatuses.SUBMITTED;
-    }
-    service.checkAllowSendUserToken(data, existing.allowSendUserToken);
     let trx;
     try {
       trx = await ExternalAPI.startTransaction();
-      await ExternalAPI.query(trx).modify('findByIdAndFormId', externalAPIId, formId).update({
+      // Lock the row so its status stays current until the commit.
+      const existing = await ExternalAPI.query(trx).modify('findByIdAndFormId', externalAPIId, formId).first().forUpdate().throwIfNotFound();
+
+      const record = {
+        ..._.pick(data, REQUEST_FIELDS),
         formId: formId,
-        name: data.name,
-        code: data.code,
-        endpointUrl: data.endpointUrl,
-        sendApiKey: data.sendApiKey,
-        apiKeyHeader: data.apiKeyHeader,
-        apiKey: data.apiKey,
-        allowSendUserToken: data.allowSendUserToken,
-        sendUserToken: data.sendUserToken,
-        userTokenHeader: data.userTokenHeader,
-        userTokenBearer: data.userTokenBearer,
-        sendUserInfo: data.sendUserInfo,
+        // let's use a different method for the administrators to update status code and allow send user token
+        // this method should not change the status code
+        code: existing.code,
+        allowSendUserToken: existing.allowSendUserToken,
         updatedBy: currentUser.usernameIdp,
-      });
-      // any urls on this form pre-approved?
-      await service._updateAllPreApproved(formId, data, trx);
+      };
+      if (existing.endpointUrl.split('?')[0] !== record.endpointUrl.split('?')[0]) {
+        // url changed, so save as SUBMITTED.
+        record.code = ExternalAPIStatuses.SUBMITTED;
+      }
+      service.checkAllowSendUserToken(record, existing.allowSendUserToken);
+      await ExternalAPI.query(trx).modify('findByIdAndFormId', externalAPIId, formId).update(record);
+      await service._approveKnownUrl(externalAPIId, trx);
       await trx.commit();
-      return ExternalAPI.query().findById(data.id);
+      return ExternalAPI.query().findById(externalAPIId);
     } catch (err) {
       if (trx) await trx.rollback();
       throw err;

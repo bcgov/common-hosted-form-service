@@ -1,4 +1,5 @@
 const { Model } = require('objection');
+const { likeContains } = require('../utils');
 
 class AdminExternalAPI extends Model {
   static get tableName() {
@@ -14,12 +15,12 @@ class AdminExternalAPI extends Model {
       },
       filterFormName(query, value) {
         if (value) {
-          query.where('formName', 'ilike', `%${value}%`);
+          query.where('formName', 'ilike', likeContains(value));
         }
       },
       filterName(query, value) {
         if (value) {
-          query.where('name', 'ilike', `%${value}%`);
+          query.where('name', 'ilike', likeContains(value));
         }
       },
       filterDisplay(query, value) {

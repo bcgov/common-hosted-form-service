@@ -2006,6 +2006,11 @@ paths:
   /submissions/{formSubmissionId}/email:
     post:
       summary: Email a message with link to a submission
+      description: >-
+        Sends the receipt of a submission to one address. The form must allow
+        email receipts. When the form limits draft sharing to its members, the
+        address must belong to a member. Requests are limited per user, or per
+        IP address when not signed in.
       operationId: emailSubmission
       tags:
         - Submission
@@ -2025,10 +2030,19 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+                - to
               properties:
                 to:
                   type: string
+                  format: email
                   example: jsmith@email.ca
+                priority:
+                  type: string
+                  enum:
+                    - low
+                    - normal
+                    - high
       responses:
         '200':
           description: OK
@@ -2038,10 +2052,33 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/EmailMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The request is not valid, or the form does not accept the address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: Too many receipt requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            retry-after:
+              $ref: '#/components/headers/retry-after'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -2220,13 +2257,13 @@ paths:
 
         #### Common Document Generation Service (CDOGS)
 
-        This endpoint is a passthrough to CDOGS. Instead of using *BasicAuth* to
+        This endpoint calls CDOGS. Instead of using *BasicAuth* to
         call this endpoint, it is highly recommended that you [directly call
         CDOGS](https://bcgov.github.io/common-service-showcase/services/cdogs.html).
         Benefits of calling CDOGS directly from your application:
           - avoid CHEFS API rate limiting restrictions
           - avoid CHEFS API timeout restrictions (for large documents)
-          - better performance (direct call instead of passthrough)
+          - better performance
           - ability to use the CDOGS template cache
           - direct support from the CDOGS team for your specific Client ID
       operationId: templateIdSubmissionIdRender
@@ -2295,13 +2332,13 @@ paths:
 
         #### Common Document Generation Service (CDOGS)
 
-        This endpoint is a passthrough to CDOGS. Instead of using *BasicAuth* to
+        This endpoint calls CDOGS. Instead of using *BasicAuth* to
         call this endpoint, it is highly recommended that you [directly call
         CDOGS](https://bcgov.github.io/common-service-showcase/services/cdogs.html).
         Benefits of calling CDOGS directly from your application:
           - avoid CHEFS API rate limiting restrictions
           - avoid CHEFS API timeout restrictions (for large documents)
-          - better performance (direct call instead of passthrough)
+          - better performance
           - ability to use the CDOGS template cache
           - direct support from the CDOGS team for your specific Client ID
       operationId: templateObjectSubmissionIdRender
@@ -2880,6 +2917,7 @@ paths:
   /rbac/forms:
     get:
       summary: Get a list of users and roles for a form
+      description: Lists users with a role on the form, limited to those with any of the given roles or permissions. For a tenant form, lists the tenant or group users and ignores the filters.
       operationId: getFormUsers
       tags:
         - RBAC
@@ -2938,11 +2976,6 @@ paths:
             type: boolean
           example: true
           description: is the form active flag
-        - in: query
-          name: idps
-          schema:
-            type: string
-          description: identity provider (idp field) associated with form
         - in: query
           name: roles
           schema:
@@ -3013,6 +3046,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3067,7 +3102,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     put:
-      summary: Set permissions for a user on a submission
+      summary: Set permissions for a user on a draft submission
       operationId: setSubmissionUser
       tags:
         - RBAC
@@ -3091,13 +3126,20 @@ paths:
         content:
           application/json:
             schema:
-              type: array
-              items:
-                type: string
-                example: SUBMISSION_UPDATE
-              description: >-
-                an array of the sumbission permissions to apply to this user.
-                Set an empty array to remove.
+              type: object
+              required:
+                - permissions
+              properties:
+                permissions:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - submission_read
+                      - submission_update
+                  description: >-
+                    The permissions the user holds on the draft. An empty array
+                    removes the user.
       responses:
         '200':
           description: OK
@@ -3107,10 +3149,20 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccessSubmission'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The change is not valid for this draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -3262,6 +3314,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3544,7 +3598,8 @@ paths:
                 $ref: '#/components/schemas/Error'
   /users:
     get:
-      summary: Get a list of users and their roles
+      summary: Search users
+      description: Requires idpCode and at least one search term, and returns at most 50 users. Each term has at least 3 characters. IDIR users can search by name or part of a value, except for BCeID users. All other searches need a whole email or username.
       operationId: listUsers
       tags:
         - User
@@ -3553,7 +3608,7 @@ paths:
           name: idpUserId
           schema:
             type: string
-          description: user identity provider id
+          description: user identity provider id; only IDIR users can search by it
         - in: query
           name: username
           schema:
@@ -3586,9 +3641,15 @@ paths:
           description: string to match against username, fullName and Email
         - in: query
           name: idpCode
+          required: true
           schema:
             type: string
           description: Filter results to only users with specified idpCode
+        - in: query
+          name: stale
+          schema:
+            type: boolean
+          description: Filter results to only users with specified stale status
       responses:
         '200':
           description: OK
@@ -3597,11 +3658,17 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/User'
+                  $ref: '#/components/schemas/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The search is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4438,10 +4505,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExternalApi'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The settings are not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4487,6 +4562,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The settings are not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4540,6 +4623,7 @@ paths:
       parameters:
         - in: header
           name: X-CHEFS-PROXY-DATA
+          description: The value from /proxy/headers. It is accepted for 24 hours.
           schema:
             type: string
             format: hex
@@ -4552,6 +4636,9 @@ paths:
           required: true
         - in: header
           name: X-CHEFS-EXTERNAL-API-PATH
+          description: >-
+            Added to the endpoint URL. The result must be the endpoint URL or a
+            path below it.
           schema:
             type: string
             example: /path/to/api?qs=val
@@ -4586,6 +4673,13 @@ paths:
         - BearerAuth: []
       tags:
         - ExternalApi
+      parameters:
+        - in: header
+          name: X-Submission-Token
+          description: Gives access to the submission in the body when not signed in
+          schema:
+            type: string
+          required: false
       requestBody:
         required: true
         content:
@@ -4599,8 +4693,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProxyData'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4709,10 +4807,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminExternalApi'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4746,37 +4850,41 @@ paths:
                 $ref: '#/components/schemas/Error'
   /cs/css/idir/users:
     get:
-      summary: List all idir users
+      summary: Search IDIR users
+      description: Requires an IDIR login and at least one search term. Each term has at least 2 characters.
       operationId: queryIdirUsers
       tags:
         - Common Services
       security:
         - BearerAuth: []
-          OpenID:
-            - admin
+          OpenID: []
       parameters:
         - in: query
           name: firstName
           schema:
             type: string
+            minLength: 2
           description: filter by first name
           example: Jane
         - in: query
           name: lastName
           schema:
             type: string
+            minLength: 2
           description: filter by last name
           example: Smith
         - in: query
           name: email
           schema:
             type: string
+            minLength: 2
           description: filter by email
           example: jane.smith@example.com
         - in: query
           name: guid
           schema:
             type: string
+            minLength: 2
           description: filter by GUID
           example: ao9rsqw60nvf24pemkdik5e3fmo2kb6l
       responses:
@@ -4790,6 +4898,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The search is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:
@@ -4930,7 +5046,9 @@ components:
         endpointUrl:
           type: string
           format: url
-          description: Endpoint URL of the External API - the api to call.
+          description: >-
+            Endpoint URL of the External API - the api to call. Must match the
+            saved value when the status is or becomes APPROVED.
           example: https://bcreg.com/v1/lookup
         code:
           type: string
@@ -5319,12 +5437,12 @@ components:
         id:
           type: string
           format: uuid
-          description: ID of ExternalApi.
+          description: ID of ExternalApi. Set by the server.
           example: 1223h78b-21d2-4128-b4e8-02ad3daipoi32
         formId:
           type: string
           format: uuid
-          description: Form ID this ExternalApi belongs to.
+          description: Form ID this ExternalApi belongs to. Taken from the path.
           example: 1223h78b-21d2-4128-b4e8-02ad3daipoi32
         name:
           type: string
@@ -5333,18 +5451,22 @@ components:
         endpointUrl:
           type: string
           format: url
-          description: Endpoint URL of the External API - the api to call.
+          description: >-
+            Endpoint URL of the External API - the api to call. Must start with
+            http:// or https:// and have no username or password.
           example: https://bcreg.com/v1/lookup
         code:
           type: string
-          description: Status code.
+          description: Status code. Set by the server.
           example: APPROVED
         sendApiKey:
           type: boolean
           description: True, send an API Key to External API Endpoint
         apiKeyHeader:
           type: string
-          description: Name of API Key header
+          description: >-
+            Name of API Key header. Names that the connection, a proxy or CHEFS
+            uses are reserved, such as Host, X-FORWARDED-* and X-CHEFS-*.
           example: X-API-KEY
         apiKey:
           type: string
@@ -5357,7 +5479,9 @@ components:
           description: True, send the user's token in headers to External API
         userTokenHeader:
           type: string
-          description: Name of header for sending the user token
+          description: >-
+            Name of header for sending the user token. Has the same limits as
+            apiKeyHeader.
         userTokenBearer:
           type: boolean
           description: When true, send user token as a Bearer token
@@ -5685,8 +5809,8 @@ components:
             draft:
               type: boolean
               description: >-
-                Used to indicate if submission came from a draft version of a
-                form.
+                Whether the submission is a draft. The form must have drafts
+                enabled to create one.
               example: false
             submission:
               type: object
@@ -6308,10 +6432,10 @@ components:
       properties:
         formId:
           type: string
-          description: Id of the form (required when no submissionId)
+          description: Id of the form, when there is no submissionId
         versionId:
           type: string
-          description: Id of the form version (required when no submissionId)
+          description: Id of the form version, when there is no submissionId (optional)
         submissionId:
           type: string
           description: Id of the submission (optional) if submissionId provided, then formId and versionId are ignored
@@ -6544,6 +6668,10 @@ components:
                 The desired file type of the generated document. If not
                 supplied, will use the original contentFileType.
               example: pdf
+            overwrite:
+              type: boolean
+              description: Replace an existing copy of the template
+              example: true
             reportName:
               type: string
               description: >-
@@ -6783,10 +6911,30 @@ components:
           items:
             type: string
         user:
-          $ref: '#/components/schemas/User'
+          $ref: '#/components/schemas/UserProfile'
         userId:
           type: string
           example: 7dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          description: ID of the user
+          example: 5dad1ec9-d3c0-4b0f-8ead-cb4d9fa98987
+        username:
+          type: string
+          description: Username of this user
+          example: jsmith
+        fullName:
+          type: string
+          example: Jane Smith
+        email:
+          type: string
+          example: jsmith@gov.bc.ca
+        idpCode:
+          type: string
+          example: idir
     UserForm:
       type: object
       properties:
@@ -7049,7 +7197,7 @@ components:
                 type: string
               code:
                 type: string
-                description: TURNSTILE_REQUIRED when proof is missing, expired, or spent for a protected write.
+                description: TURNSTILE_REQUIRED when proof is missing, expired, or spent for a protected write. DRAFTS_DISABLED when the form does not allow drafts.
           examples:
             turnstileRequired:
               value:

@@ -208,14 +208,14 @@ describe(`${basePath}/:formSubmissionId/email`, () => {
   const path = `${basePath}/${formSubmissionId}/email`;
 
   describe('POST', () => {
-    const submissionResult = { form: { id: '' }, submission: { id: '' }, version: { id: '' } };
+    const submissionResult = { form: { id: '', enableSubmitterEmailReceipt: true }, submission: { id: '' }, version: { id: '' } };
 
     it('should return 200', async () => {
       // mock a success return value...
       service.read = jest.fn().mockReturnValue(submissionResult);
       emailService.submissionConfirmation = jest.fn().mockReturnValue(true);
 
-      const response = await appRequest.post(path, { to: 'account@fake.com' });
+      const response = await appRequest.post(path).send({ to: 'account@fake.com' });
 
       expect(response.statusCode).toBe(200);
       expect(response.body).toBeTruthy();
@@ -254,8 +254,9 @@ describe(`${basePath}/:formSubmissionId/email`, () => {
         throw new Error();
       });
 
-      const response = await appRequest.post(path);
+      const response = await appRequest.post(path).send({ to: 'account@fake.com' });
 
+      expect(emailService.submissionConfirmation).toBeCalledTimes(1);
       expect(response.statusCode).toBe(500);
       expect(response.body).toBeTruthy();
     });

@@ -29,6 +29,16 @@ describe('jwtService', () => {
     expect(bearerToken).toBe(null);
   });
 
+  it('should fail middleware protect with basic', async () => {
+    const req = getMockReq({ headers: { authorization: 'Basic JWT' } });
+    const { res, next } = getMockRes();
+
+    await jwtService.protect()(req, res, next);
+
+    expect(next).toBeCalledTimes(1);
+    expect(next).toBeCalledWith(expect.objectContaining({ status: 401 }));
+  });
+
   it('should get payload if token valid', async () => {
     const jwt = {};
     const payload = {};

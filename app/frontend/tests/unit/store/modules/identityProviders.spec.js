@@ -1,7 +1,10 @@
 import { setActivePinia, createPinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { useIdpStore } from '~/store/identityProviders';
+import {
+  USER_SEARCH_MIN_LENGTH,
+  useIdpStore,
+} from '~/store/identityProviders';
 
 describe('identityProviders store', () => {
   setActivePinia(createPinia());
@@ -62,6 +65,46 @@ describe('identityProviders store', () => {
       const result = idpStore.findByCode('unknown');
 
       expect(result).toBeUndefined();
+    });
+  });
+
+  describe('userSearchRules', () => {
+    const bceidRules = { text: { minLength: 4 }, email: { exact: true } };
+
+    beforeEach(() => {
+      idpStore.providers = idpStore.providers.map((p) =>
+        p.code === 'bceid-basic'
+          ? { ...p, extra: { ...p.extra, addTeamMemberSearch: bceidRules } }
+          : p
+      );
+    });
+
+    it('is null for users of the primary provider', () => {
+      expect(idpStore.userSearchRules('idir', 'idir')).toBeNull();
+    });
+
+    it('is an exact search for users of other providers', () => {
+      for (const requester of ['bceid-basic', undefined]) {
+        expect(idpStore.userSearchRules('idir', requester)).toEqual({
+          text: {
+            minLength: USER_SEARCH_MIN_LENGTH,
+            message: 'trans.manageSubmissionUsers.exactEmailOrUsername',
+          },
+          email: {
+            exact: true,
+            message: 'trans.manageSubmissionUsers.exactEmailOrUsername',
+          },
+        });
+      }
+    });
+
+    it('is the provider search for a provider that has one', () => {
+      expect(idpStore.userSearchRules('bceid-basic', 'idir')).toEqual(
+        bceidRules
+      );
+      expect(idpStore.userSearchRules('bceid-basic', 'bceid-basic')).toEqual(
+        bceidRules
+      );
     });
   });
 

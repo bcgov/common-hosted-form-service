@@ -290,16 +290,16 @@ describe('draftTemplateUploadAndRender', () => {
   const validBody = {
     template: {
       options: { convertTo: 'pdf', overwrite: true, reportName: 'draft' },
-      content: 'base64content',
-      encodingType: 'base64',
-      fileType: 'txt',
+      template: { content: 'base64content', encodingType: 'base64', fileType: 'txt' },
+      other: 'x',
     },
     submission: {
       data: { simpletextfield: 'firstName lastName' },
     },
   };
   const expectedTemplateBody = {
-    ...validBody.template,
+    options: validBody.template.options,
+    template: validBody.template.template,
     data: validBody.submission.data,
   };
   const mockResponse = {

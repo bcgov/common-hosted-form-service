@@ -2,7 +2,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import { beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { useRouter } from 'vue-router';
 
 import FormDesigner from '~/components/designer/FormDesigner.vue';
@@ -10,6 +10,7 @@ import * as formComposables from '~/composables/form';
 import formioIl8next from '~/internationalization/trans/formio/formio.json';
 import templateExtensions from '~/plugins/templateExtensions';
 import { formService, userService } from '~/services';
+import { PROXY_HEADERS_REFRESH_MS } from '~/services/formService';
 import { useAuthStore } from '~/store/auth';
 import { useFeatureFlagStore } from '~/store/featureFlags';
 import { useFormStore } from '~/store/form';
@@ -31,6 +32,10 @@ const STUBS = {
 };
 
 describe('FormDesigner.vue', () => {
+  afterEach(() => {
+    sessionStorage.removeItem('X-CHEFS-PROXY-DATA');
+  });
+
   useRouter.mockReturnValue({
     currentRoute: {
       query: '',
@@ -285,6 +290,166 @@ describe('FormDesigner.vue', () => {
     expect(addNotificationSpy).toBeCalledTimes(1);
   });
 
+  it('removes the stored X-CHEFS-PROXY-DATA when mounted', async () => {
+    sessionStorage.setItem('X-CHEFS-PROXY-DATA', 'old-proxy-data');
+    getProxyHeadersSpy.mockReset();
+    getProxyHeadersSpy.mockReturnValueOnce(new Promise(() => {}));
+
+    const wrapper = shallowMount(FormDesigner, {
+      props: {
+        formId: '123',
+        draftId: '123',
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('calls getProxyHeaders before fetchForm when mounted', async () => {
+    getProxyHeadersSpy.mockReset();
+    getProxyHeadersSpy.mockReturnValueOnce(new Promise(() => {}));
+
+    const wrapper = shallowMount(FormDesigner, {
+      props: {
+        formId: '123',
+        draftId: '123',
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    expect(getProxyHeadersSpy).toBeCalledTimes(1);
+    expect(fetchFormSpy).not.toBeCalled();
+    wrapper.unmount();
+  });
+
+  it('keeps the stored X-CHEFS-PROXY-DATA when a later call fails', async () => {
+    getProxyHeadersSpy.mockReset();
+    getProxyHeadersSpy.mockResolvedValueOnce({
+      data: { 'X-CHEFS-PROXY-DATA': 'proxy-data-value' },
+    });
+
+    const wrapper = shallowMount(FormDesigner, {
+      props: {
+        formId: '123',
+        draftId: '123',
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    await flushPromises();
+    getProxyHeadersSpy.mockRejectedValueOnce(new Error());
+
+    await wrapper.vm.setProxyHeaders();
+
+    expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBe(
+      'proxy-data-value'
+    );
+    wrapper.unmount();
+  });
+
+  it('ignores a getProxyHeaders response that arrives after unmount', async () => {
+    const wrapper = shallowMount(FormDesigner, {
+      props: {
+        formId: '123',
+        draftId: '123',
+      },
+      global: {
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+
+    await flushPromises();
+    let resolveLate;
+    getProxyHeadersSpy.mockReset();
+    getProxyHeadersSpy.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveLate = resolve;
+      })
+    );
+
+    const late = wrapper.vm.setProxyHeaders();
+    wrapper.unmount();
+    sessionStorage.setItem('X-CHEFS-PROXY-DATA', 'next-form-data');
+    resolveLate({ data: { 'X-CHEFS-PROXY-DATA': 'old-form-data' } });
+    await late;
+
+    expect(sessionStorage.getItem('X-CHEFS-PROXY-DATA')).toBe(
+      'next-form-data'
+    );
+  });
+
+  it('calls getProxyHeaders again on an interval until unmounted', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const wrapper = shallowMount(FormDesigner, {
+        props: {
+          formId: '123',
+          draftId: '123',
+        },
+        global: {
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+
+      await flushPromises();
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockResolvedValue({ data: { 'X-CHEFS-PROXY-DATA': '' } });
+
+      vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+      await flushPromises();
+      expect(getProxyHeadersSpy).toBeCalledTimes(1);
+
+      wrapper.unmount();
+      vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+      await flushPromises();
+      expect(getProxyHeadersSpy).toBeCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a failed getProxyHeaders when mounted but not on the interval', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockRejectedValue(new Error());
+      const wrapper = shallowMount(FormDesigner, {
+        props: {
+          formId: '123',
+          draftId: '123',
+        },
+        global: {
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+      await flushPromises();
+      expect(addNotificationSpy).toBeCalledTimes(1);
+
+      vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+      await flushPromises();
+
+      expect(getProxyHeadersSpy).toBeCalledTimes(2);
+      expect(addNotificationSpy).toBeCalledTimes(1);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('onMounted, patch originalSchema should be a clone of the formSchema', async () => {
     const wrapper = shallowMount(FormDesigner, {
       props: {
@@ -341,6 +506,11 @@ describe('FormDesigner.vue', () => {
       language: 'en',
       i18n: formioIl8next,
       templates: templateExtensions,
+      componentOptions: {
+        idirusers: {
+          searchUsers: userService.searchIdirUsers,
+        },
+      },
       evalContext: {
         token: authStore.tokenParsed,
         user: authStore.user,
@@ -360,8 +530,8 @@ describe('FormDesigner.vue', () => {
       },
     });
 
-    formStore.form.versions = [{}, {}];
     await flushPromises();
+    formStore.form.versions = [{}, {}];
 
     expect(wrapper.vm.DISPLAY_VERSION).toEqual(3);
   });

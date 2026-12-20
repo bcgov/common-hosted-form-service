@@ -47,4 +47,17 @@ describe('templateUploadAndRender', () => {
 
     expect(errorToProblem).toBeCalledTimes(1);
   });
+
+  it('sends only the render fields', async () => {
+    mockAxios.onPost().reply(200);
+
+    await cdogsV3Service.templateUploadAndRender({
+      data: { name: 'Jane' },
+      options: { convertTo: 'pdf', other: 'x' },
+      template: { content: 'SGVsbG8=', other: 'x' },
+      other: 'x',
+    });
+
+    expect(JSON.parse(mockAxios.history.post.at(-1).data)).toEqual({ data: { name: 'Jane' }, options: { convertTo: 'pdf' }, template: { content: 'SGVsbG8=' } });
+  });
 });
