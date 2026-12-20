@@ -1521,8 +1521,9 @@ describe('AddTeamMember.vue', () => {
     });
   });
 
-  it('search users should throw error if the idp config text min length is too short', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('search users should show a hint if the input is shorter than the idp config text min length', async () => {
+    const getUsersSpy = vi.spyOn(userService, 'getUsers');
+    getUsersSpy.mockReset();
     const pinia = createTestingPinia({ stubActions: false });
 
     setActivePinia(pinia);
@@ -1562,17 +1563,132 @@ describe('AddTeamMember.vue', () => {
     });
 
     wrapper.vm.selectedIdp = BCEIDBASIC.code;
-    await wrapper.vm.searchUsers('john');
-    // eslint-disable-next-line no-console
-    expect(console.error).toHaveBeenLastCalledWith(
-      'trans.manageSubmissionUsers.getUsersErrMsg'
+    await flushPromises();
+    wrapper.vm.entries = [exampleUser];
+    await wrapper.vm.searchUsers('jon');
+    expect(getUsersSpy).not.toHaveBeenCalled();
+    expect(wrapper.vm.entries).toEqual([]);
+    expect(wrapper.vm.searchHint).toEqual(
+      'trans.manageSubmissionUsers.searchMinLength'
     );
   });
 
-  it('search users should throw error there is an @ and it is a bad email but success otherwise', async () => {
+  describe('search order and hints', () => {
+    const CANT_FIND = 'trans.addTeamMember.cantFindChefsUsers';
+    let getUsersSpy;
+    let wrapper;
+
+    // A search that answers when told to.
+    const laterSearch = () => {
+      let answer;
+      getUsersSpy.mockReturnValueOnce(
+        new Promise((resolve, reject) => (answer = { resolve, reject }))
+      );
+      return answer;
+    };
+
+    beforeEach(async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      getUsersSpy = vi.spyOn(userService, 'getUsers');
+      getUsersSpy.mockReset();
+      const pinia = createTestingPinia({ stubActions: false });
+      setActivePinia(pinia);
+      useIdpStore(pinia).providers = [IDIR, BCEIDBASIC, BCEIDBUSINESS, PUBLIC];
+      useAuthStore(pinia).identityProvider = { code: IDIR.code };
+      wrapper = mount(AddTeamMember, {
+        global: {
+          plugins: [pinia],
+          stubs: {
+            VAutocomplete: {
+              name: 'VAutocomplete',
+              template: '<div class="no-data"><slot name="no-data" /></div>',
+            },
+          },
+        },
+      });
+      wrapper.vm.addingUsers = true;
+      await flushPromises();
+    });
+
+    it.each([
+      ['answers', (search) => search.resolve({ data: [] })],
+      ['fails', (search) => search.reject(new Error())],
+    ])('keeps the latest results when an earlier search %s late', async (_name, finish) => {
+      const first = laterSearch();
+      const second = laterSearch();
+      const searches = [
+        wrapper.vm.searchUsers('smi'),
+        wrapper.vm.searchUsers('smith'),
+      ];
+
+      second.resolve({ data: [exampleUser] });
+      await searches[1];
+      finish(first);
+      await searches[0];
+
+      expect(wrapper.vm.entries).toEqual([exampleUser]);
+      expect(wrapper.vm.isLoading).toBe(false);
+    });
+
+    it('ignores an earlier search that fails', async () => {
+      const first = laterSearch();
+      const second = laterSearch();
+      const searches = [
+        wrapper.vm.searchUsers('smi'),
+        wrapper.vm.searchUsers('smith'),
+      ];
+
+      first.reject(new Error());
+      await searches[0];
+      expect(wrapper.vm.isLoading).toBe(true);
+      second.resolve({ data: [exampleUser] });
+      await searches[1];
+
+      expect(wrapper.vm.entries).toEqual([exampleUser]);
+      expect(wrapper.vm.isLoading).toBe(false);
+    });
+
+    it.each([
+      ['the input is cleared', () => wrapper.vm.searchUsers('')],
+      ['the input is too short', () => wrapper.vm.searchUsers('sm')],
+      ['the idp changes', () => (wrapper.vm.selectedIdp = BCEIDBASIC.code)],
+    ])('ignores an earlier search once %s', async (_name, change) => {
+      const first = laterSearch();
+      const search = wrapper.vm.searchUsers('smith');
+
+      change();
+      await flushPromises();
+      expect(wrapper.vm.isLoading).toBe(false);
+      first.resolve({ data: [exampleUser] });
+      await search;
+
+      expect(wrapper.vm.entries).toEqual([]);
+    });
+
+    it('shows a hint in place of the not found message', async () => {
+      getUsersSpy.mockResolvedValue({ data: [] });
+      expect(wrapper.find('.no-data').html()).toContain(CANT_FIND);
+
+      await wrapper.vm.searchUsers('sm');
+      expect(wrapper.find('.no-data').text()).toBe(
+        'trans.manageSubmissionUsers.searchMinLength'
+      );
+
+      await wrapper.vm.searchUsers('smith');
+      expect(wrapper.find('.no-data').html()).toContain(CANT_FIND);
+
+      await wrapper.vm.searchUsers('sm');
+      wrapper.vm.selectedIdp = BCEIDBASIC.code;
+      await flushPromises();
+      expect(wrapper.find('.no-data').html()).toContain(CANT_FIND);
+    });
+  });
+
+  it('search users should show a hint if there is an @ and it is a bad email but search otherwise', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const getUsersSpy = vi.spyOn(userService, 'getUsers');
 
+    getUsersSpy.mockReset();
     getUsersSpy.mockImplementation((params) => {
       return {
         data: [params],
@@ -1617,12 +1733,14 @@ describe('AddTeamMember.vue', () => {
     });
 
     wrapper.vm.selectedIdp = BCEIDBASIC.code;
+    await flushPromises();
     await wrapper.vm.searchUsers('email@email');
-    // eslint-disable-next-line no-console
-    expect(console.error).toHaveBeenLastCalledWith(
-      'trans.manageSubmissionUsers.getUsersErrMsg'
+    expect(wrapper.vm.searchHint).toEqual(
+      BCEIDBASIC.extra.addTeamMemberSearch.email.message
     );
+    expect(getUsersSpy).not.toHaveBeenCalled();
     await wrapper.vm.searchUsers('email@email.com');
+    expect(wrapper.vm.searchHint).toEqual('');
     expect(wrapper.vm.entries[0].email).toEqual('email@email.com');
   });
 
@@ -1674,6 +1792,7 @@ describe('AddTeamMember.vue', () => {
     });
 
     wrapper.vm.selectedIdp = BCEIDBASIC.code;
+    await flushPromises();
     await wrapper.vm.searchUsers('johndoe');
     expect(wrapper.vm.entries[0].username).toEqual('johndoe');
   });

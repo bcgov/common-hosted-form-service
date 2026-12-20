@@ -8,9 +8,10 @@ import { rbacService, userService } from '~/services';
 import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
 import { useNotificationStore } from '~/store/notification';
-import { USER_SEARCH_MIN_LENGTH, useIdpStore } from '~/store/identityProviders';
-import { FormPermissions, NotificationTypes, Regex } from '~/utils/constants';
+import { useIdpStore } from '~/store/identityProviders';
+import { FormPermissions, NotificationTypes } from '~/utils/constants';
 import { filterObject } from '~/utils/transformUtils';
+import { userSearchQuery } from '~/utils/userSearch';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 
@@ -33,12 +34,14 @@ const dialog = ref(false);
 const formSubmissionUsers = ref([]); // the users added to the team for this submission
 const isLoadingDropdown = ref(false);
 const isLoadingTable = ref(true);
+const searchHint = ref(''); // why the input can't be searched
 const selectedIdp = ref(null);
 const showDeleteDialog = ref(false);
 const userSearchInput = ref(null); // the search filter
 const userSearchResults = ref([]);
 const userSearchSelection = ref(null); // the selected user
 const userToDelete = ref({});
+let latestSearch = 0; // only the latest search sets the results
 
 const authStore = useAuthStore();
 const formStore = useFormStore();
@@ -90,40 +93,39 @@ watch(
 
 function onChangeSelectedIdp(newIdp, oldIdp) {
   if (newIdp !== oldIdp) {
+    startSearch();
     userSearchResults.value = [];
   }
 }
 
+function startSearch() {
+  latestSearch += 1;
+  isLoadingDropdown.value = false;
+  searchHint.value = '';
+  return latestSearch;
+}
+
 async function onChangeUserSearchInput(input) {
+  const thisSearch = startSearch();
   if (!input) return;
+  const { params, hint } = userSearchQuery(input, searchRules.value);
+  if (hint) {
+    userSearchResults.value = [];
+    searchHint.value = t(hint.key, hint.values);
+    return;
+  }
   isLoadingDropdown.value = true;
   try {
     // The form's IDP (only support 1 at a time right now), blank is 'team' and should be Primary
-    let params = {};
-    params.idpCode = selectedIdp.value;
-    let teamMembershipConfig = searchRules.value;
-    if (teamMembershipConfig) {
-      if (input.length < teamMembershipConfig.text.minLength)
-        throw new Error(t(teamMembershipConfig.text.message));
-      if (input.includes('@')) {
-        if (!new RegExp(Regex.EMAIL).test(input))
-          throw new Error(t(teamMembershipConfig.email.message));
-        else params.email = input;
-      } else {
-        params.username = input;
-      }
-    } else if (input.length < USER_SEARCH_MIN_LENGTH) {
-      userSearchResults.value = [];
-      return;
-    } else {
-      params.search = input;
-    }
-    const response = await userService.getUsers(params);
-    userSearchResults.value = response.data;
+    const response = await userService.getUsers({
+      idpCode: selectedIdp.value,
+      ...params,
+    });
+    if (thisSearch === latestSearch) userSearchResults.value = response.data;
   } catch (error) {
-    userSearchResults.value = [];
+    if (thisSearch === latestSearch) userSearchResults.value = [];
   } finally {
-    isLoadingDropdown.value = false;
+    if (thisSearch === latestSearch) isLoadingDropdown.value = false;
   }
 }
 
@@ -337,7 +339,11 @@ defineExpose({
                 >
                   <!-- no data -->
                   <template #no-data>
+                    <div v-if="searchHint" class="px-2" :lang="locale">
+                      {{ searchHint }}
+                    </div>
                     <div
+                      v-else
                       class="px-2"
                       :lang="locale"
                       v-html="

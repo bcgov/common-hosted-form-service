@@ -6,8 +6,8 @@ import { useI18n } from 'vue-i18n';
 import userService from '~/services/userService';
 import { useAuthStore } from '~/store/auth';
 import { useFormStore } from '~/store/form';
-import { USER_SEARCH_MIN_LENGTH, useIdpStore } from '~/store/identityProviders';
-import { Regex } from '~/utils/constants';
+import { useIdpStore } from '~/store/identityProviders';
+import { userSearchQuery } from '~/utils/userSearch';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 
@@ -29,10 +29,12 @@ const addingUsers = ref(false);
 const isLoading = ref(false);
 const model = ref(null);
 const search = ref(null);
+const searchHint = ref(''); // why the input can't be searched
 const selectedIdp = ref(null);
 const selectedRoles = ref([]);
 const showError = ref(false);
 const entries = ref([]);
+let latestSearch = 0; // only the latest search sets the results
 
 const { isRTL } = storeToRefs(useFormStore());
 const { identityProvider } = storeToRefs(authStore);
@@ -55,6 +57,7 @@ const autocompleteLabel = computed(() => {
 
 watch(selectedIdp, (newIdp, oldIdp) => {
   if (newIdp !== oldIdp) {
+    startSearch();
     selectedRoles.value = [];
     model.value = null;
     entries.value = [];
@@ -122,7 +125,15 @@ function debounceSearch(input) {
   }, debounceTime);
 }
 
+function startSearch() {
+  latestSearch += 1;
+  isLoading.value = false;
+  searchHint.value = '';
+  return latestSearch;
+}
+
 async function searchUsers(input) {
+  const thisSearch = startSearch();
   if (!input) {
     entries.value = [];
     return;
@@ -130,32 +141,22 @@ async function searchUsers(input) {
   if (input === model.value) {
     return;
   }
+  const { params, hint } = userSearchQuery(input, searchRules.value);
+  if (hint) {
+    entries.value = [];
+    searchHint.value = t(hint.key, hint.values);
+    return;
+  }
   isLoading.value = true;
   try {
-    let params = {};
-    params.stale = false;
-    params.idpCode = selectedIdp.value;
-    let teamMembershipConfig = searchRules.value;
-    if (teamMembershipConfig) {
-      if (input.length < teamMembershipConfig.text.minLength)
-        throw new Error(t(teamMembershipConfig.text.message));
-      if (input.includes('@')) {
-        if (!new RegExp(Regex.EMAIL).test(input))
-          throw new Error(t(teamMembershipConfig.email.message));
-        else params.email = input;
-      } else {
-        params.username = input;
-      }
-    } else if (input.length < USER_SEARCH_MIN_LENGTH) {
-      entries.value = [];
-      return;
-    } else {
-      params.search = input;
-    }
-    const response = await userService.getUsers(params);
-    entries.value = response.data;
+    const response = await userService.getUsers({
+      stale: false,
+      idpCode: selectedIdp.value,
+      ...params,
+    });
+    if (thisSearch === latestSearch) entries.value = response.data;
   } catch (error) {
-    entries.value = [];
+    if (thisSearch === latestSearch) entries.value = [];
     /* eslint-disable no-console */
     console.error(
       t('trans.manageSubmissionUsers.getUsersErrMsg', {
@@ -163,7 +164,7 @@ async function searchUsers(input) {
       })
     );
   } finally {
-    isLoading.value = false;
+    if (thisSearch === latestSearch) isLoading.value = false;
   }
 }
 
@@ -237,6 +238,15 @@ defineExpose({
               <!-- no data -->
               <template #no-data>
                 <div
+                  v-if="searchHint"
+                  class="px-2"
+                  :class="{ 'text-right': isRTL }"
+                  :lang="locale"
+                >
+                  {{ searchHint }}
+                </div>
+                <div
+                  v-else
                   class="px-2"
                   :class="{ 'text-right': isRTL }"
                   :lang="locale"
