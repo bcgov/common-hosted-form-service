@@ -82,6 +82,12 @@ describe('exact case-insensitive filters', () => {
   });
 });
 
+describe('User.selectProfile', () => {
+  it('selects the profile fields', () => {
+    expect(toSql(models.User, 'selectProfile').sql).toBe('select "id", "username", "fullName", "email", "idpCode" from "user"');
+  });
+});
+
 describe('UserFormAccess.filterHasRole', () => {
   it('needs at least one role next to any other filter', () => {
     const { sql, bindings } = models.UserFormAccess.query(knex).modify('filterByAccess', undefined, 'r', 'p').modify('filterHasRole').toKnexQuery().toSQL();

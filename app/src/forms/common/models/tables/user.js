@@ -100,6 +100,9 @@ class User extends Timestamps(Model) {
       safeSelect(query) {
         query.select('id', 'idpUserId', 'keycloakId', 'idpCode', 'stale');
       },
+      selectProfile(query) {
+        query.select('id', 'username', 'fullName', 'email', 'idpCode');
+      },
       orderLastFirstAscending(builder) {
         builder.orderByRaw('lower("lastName"), lower("firstName")');
       },

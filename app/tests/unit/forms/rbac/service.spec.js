@@ -1,7 +1,7 @@
 const service = require('../../../../src/forms/rbac/service');
 const authService = require('../../../../src/forms/auth/service');
 const tenantService = require('../../../../src/components/tenantService');
-const { FormMigrationLog, FormSubmission, FormSubmissionUser, UserFormAccess } = require('../../../../src/forms/common/models');
+const { FormMigrationLog, FormSubmission, FormSubmissionUser, UserFormAccess, UserSubmissions } = require('../../../../src/forms/common/models');
 
 jest.mock('~/forms/common/models');
 
@@ -255,6 +255,19 @@ describe('isFormMember', () => {
     jest.spyOn(service, 'isFormTeamMember').mockResolvedValue(true);
 
     await expect(service.isFormMember(req, 'f', target)).rejects.toBe(error);
+  });
+});
+
+describe('getSubmissionUsers', () => {
+  it('should fetch the profile of each user', async () => {
+    const builder = { modify: jest.fn().mockReturnThis(), withGraphFetched: jest.fn().mockReturnThis() };
+    UserSubmissions.query = jest.fn().mockReturnValue(builder);
+
+    await service.getSubmissionUsers({ formSubmissionId: 's', userId: 'u' });
+
+    expect(builder.withGraphFetched).toBeCalledWith('user(selectProfile)');
+    expect(builder.modify).toBeCalledWith('filterFormSubmissionId', 's');
+    expect(builder.modify).toBeCalledWith('filterUserId', 'u');
   });
 });
 

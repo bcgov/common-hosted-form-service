@@ -47,6 +47,13 @@ const newDraft = async (form, { sharedWith = [], ...columns } = {}) => {
   return id;
 };
 
+const expectProfiles = (response) => {
+  for (const { userId, user } of response.body) {
+    const { id, username, email, idpCode } = Object.values(users).find((each) => each.id === userId);
+    expect(user).toEqual({ id, username, email, idpCode, fullName: expect.any(String) });
+  }
+};
+
 const expectNoEmail = () => {
   expect(emailService.submissionAssigned).not.toBeCalled();
   expect(emailService.submissionUnassigned).not.toBeCalled();
@@ -123,6 +130,7 @@ describe('PUT /rbac/submissions', () => {
     expect(response.status).toBe(200);
     expect(response.body.map((row) => row.userId).sort((a, b) => a.localeCompare(b))).toEqual([users.submitter.id, users.friend.id].sort((a, b) => a.localeCompare(b)));
     expect(await permissionsOf(id, users.friend)).toEqual(SHARED);
+    expectProfiles(response);
     expect(emailService.submissionAssigned).toBeCalledTimes(1);
     expect(emailService.submissionAssigned).toBeCalledWith(forms.open.formId, { formSubmissionId: id }, users.friend.email, undefined);
     expect(emailService.submissionUnassigned).not.toBeCalled();
@@ -322,6 +330,18 @@ describe('PUT /rbac/submissions', () => {
       expect(await permissionsOf(id, users.member)).toEqual(SHARED);
       expect(await permissionsOf(id, users.twin)).toEqual([]);
     });
+  });
+});
+
+describe('GET /rbac/submissions', () => {
+  it('lists the users on a draft', async () => {
+    const id = await newDraft(forms.open, { sharedWith: [users.friend] });
+
+    const response = await auth(appRequest.get('/rbac/submissions').query({ formSubmissionId: id }), 'submitter');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveLength(2);
+    expectProfiles(response);
   });
 });
 

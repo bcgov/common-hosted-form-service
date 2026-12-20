@@ -199,7 +199,7 @@ const service = {
   getSubmissionUsers: async (params) => {
     params = queryUtils.defaultActiveOnly(params);
     const items = await UserSubmissions.query()
-      .withGraphFetched('user')
+      .withGraphFetched('user(selectProfile)')
       .modify('filterFormSubmissionId', params.formSubmissionId)
       .modify('filterUserId', params.userId)
       .modify('filterActive', params.active)
