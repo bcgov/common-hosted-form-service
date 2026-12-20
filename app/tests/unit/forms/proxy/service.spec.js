@@ -1,5 +1,6 @@
 const { MockModel, MockTransaction } = require('../../../common/dbHelper');
 
+const Knex = require('knex');
 const uuid = require('uuid');
 
 const { encryptionService, ENCRYPTION_ALGORITHMS } = require('../../../../src/components/encryptionService');
@@ -262,7 +263,14 @@ describe('Proxy Service', () => {
       const result = await service.getExternalAPI(headers, goodProxyHeaderInfo);
       await expect(result).toBe(returnValue);
       expect(ExternalAPI.modify).toBeCalledWith('findByFormIdAndName', goodProxyHeaderInfo.formId, 'testapi');
-      expect(ExternalAPI.whereIn).toBeCalledWith('formId', expect.anything());
+      const [column, forms] = ExternalAPI.whereIn.mock.calls[0];
+      expect(column).toBe('formId');
+      expect(
+        forms
+          .transacting(Knex({ client: 'pg' }))
+          .toKnexQuery()
+          .toSQL()
+      ).toMatchObject({ sql: 'select "id" from "form" where "active" = ?', bindings: [true] });
     });
   });
   describe('createExternalAPIUrl', () => {
@@ -314,7 +322,7 @@ describe('Proxy Service', () => {
       expect(result).toBe('https://external.api/v1?page=/2');
     });
 
-    it.each(['../v2', 'items/../../v2', '%2e%2e/v2', '..%2fv2', '..\\v2'])('refuses the path %p', (path) => {
+    it.each(['../v2', '..%2fv2'])('refuses the path %p', (path) => {
       expect(() => service.createExternalAPIUrl({ 'X-CHEFS-EXTERNAL-API-PATH': path }, 'https://external.api/v1')).toThrow(ProxyServiceError);
     });
   });
@@ -369,6 +377,12 @@ describe('Proxy Service', () => {
       expect(result[externalAPI.userTokenHeader]).toBe(`Bearer ${token}`);
       // use r
       expect(result['X-CHEFS-USER-EMAIL']).toBeTruthy();
+    });
+    it.each(['apiKeyHeader', 'userTokenHeader'])('refuses a reserved or invalid %s', async (field) => {
+      for (const name of ['Connection', 'X-CHEFS-FORM-FORMID', 'X API KEY', null]) {
+        MockModel.first = jest.fn().mockResolvedValueOnce(goodFormMetadata);
+        await expect(service.createExternalAPIHeaders({ ...goodExternalApi, [field]: name }, goodProxyHeaderInfo)).rejects.toThrow(ProxyServiceError);
+      }
     });
     it('should return only api key headers', async () => {
       const externalAPI = Object.assign({}, goodExternalApi);

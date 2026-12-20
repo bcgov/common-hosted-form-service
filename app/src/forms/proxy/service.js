@@ -4,7 +4,7 @@ const { encryptionService } = require('../../components/encryptionService');
 const jwtService = require('../../components/jwtService');
 const ProxyServiceError = require('./error');
 const { ExternalAPI, Form, SubmissionMetadata } = require('../../forms/common/models');
-const { isUrlWithin } = require('../../forms/common/utils');
+const { isCustomHeaderName, isUrlWithin } = require('../../forms/common/utils');
 const formMetadataService = require('../../forms/form/formMetadata/service');
 
 const headerValue = (headers, key) => {
@@ -21,6 +21,13 @@ const headerValue = (headers, key) => {
 
 // Proxy headers are accepted for this long after they are issued.
 const HEADER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const addConfiguredHeader = (headers, name, value) => {
+  if (!isCustomHeaderName(name)) {
+    throw new ProxyServiceError('The External API is configured with a header name that is not valid or is reserved.');
+  }
+  headers[name] = value;
+};
 
 const trimLeadingSlashes = (str) => str.replace(/^\/+|\$/g, '');
 const trimTrailingSlashes = (str) => str.replace(/\/+$/g, '');
@@ -127,7 +134,7 @@ const service = {
     await formMetadataService.addHeader(proxyHeaderInfo['formId'], result);
 
     if (externalAPI.sendApiKey) {
-      result[externalAPI.apiKeyHeader] = externalAPI.apiKey;
+      addConfiguredHeader(result, externalAPI.apiKeyHeader, externalAPI.apiKey);
     }
     if (externalAPI.sendUserToken) {
       if (!proxyHeaderInfo || !proxyHeaderInfo.token) {
@@ -135,7 +142,7 @@ const service = {
         throw new ProxyServiceError('Cannot create user token headers for External API without populated proxy header info token.');
       }
       const val = externalAPI.userTokenBearer ? `Bearer ${proxyHeaderInfo['token']}` : proxyHeaderInfo['token'];
-      result[externalAPI.userTokenHeader] = val;
+      addConfiguredHeader(result, externalAPI.userTokenHeader, val);
     }
     if (externalAPI.sendUserInfo) {
       if (!proxyHeaderInfo || !proxyHeaderInfo.idp) {

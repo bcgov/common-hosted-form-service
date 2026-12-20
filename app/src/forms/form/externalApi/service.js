@@ -6,7 +6,7 @@ const { ExternalAPIStatuses, Regex } = require('../../common/constants');
 
 const { ExternalAPI, ExternalAPIStatusCode, Form, AdminExternalAPI } = require('../../common/models');
 
-const { isUrlWithin } = require('../../common/utils');
+const { isCustomHeaderName, isUrlWithin } = require('../../common/utils');
 const { ENCRYPTION_ALGORITHMS } = require('../../../components/encryptionService');
 
 const MINISTRY = new RegExp(Regex.MINISTRY);
@@ -42,10 +42,16 @@ const service = {
       if (!data.apiKeyHeader || !data.apiKey) {
         throw new Problem(422, `'apiKeyHeader' and 'apiKey' are required when 'sendApiKey' is true.`);
       }
+      if (!isCustomHeaderName(data.apiKeyHeader)) {
+        throw new Problem(422, `'apiKeyHeader' must be a valid header name that is not reserved.`);
+      }
     }
     if (data.sendUserToken) {
       if (!data.userTokenHeader) {
         throw new Problem(422, `'userTokenHeader' is required when 'sendUserToken' is true.`);
+      }
+      if (!isCustomHeaderName(data.userTokenHeader)) {
+        throw new Problem(422, `'userTokenHeader' must be a valid header name that is not reserved.`);
       }
     }
     if (typeof data.endpointUrl !== 'string' || !(data.endpointUrl.startsWith('https://') || data.endpointUrl.startsWith('http://'))) {

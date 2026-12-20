@@ -40,9 +40,10 @@ const headersFor = (body, token, extraHeaders = {}) => {
 
 const proxyData = async (response) => proxyService.readProxyHeaders({ [HEADER]: response.body[HEADER] });
 
-const callExternal = (proxyHeader) => appRequest.get('/proxy/external').set(HEADER, proxyHeader).set('X-CHEFS-EXTERNAL-API-NAME', 'lookup');
+const callExternal = (proxyHeader, name = 'lookup') => appRequest.get('/proxy/external').set(HEADER, proxyHeader).set('X-CHEFS-EXTERNAL-API-NAME', name);
 
-const insertApi = (formId, endpointUrl) => knex('external_api').insert({ id: uuid.v4(), formId, name: 'lookup', endpointUrl, code: 'APPROVED', createdBy: TAG });
+const insertApi = (formId, endpointUrl, columns) =>
+  knex('external_api').insert({ id: uuid.v4(), formId, name: 'lookup', endpointUrl, code: 'APPROVED', createdBy: TAG, ...columns });
 
 beforeAll(async () => {
   knex = connect();
@@ -70,6 +71,8 @@ beforeAll(async () => {
     inactive: await insertForm(knex, TAG, { idps: ['public'], active: false }),
   };
   await insertApi(forms.pub.formId, 'https://pub.example.test/lookup');
+  await insertApi(forms.pub.formId, 'https://pub.example.test/keyed', { name: 'keyed', sendApiKey: true, apiKeyHeader: 'X-API-KEY', apiKey: 'word' });
+  await insertApi(forms.pub.formId, 'https://pub.example.test/reserved', { name: 'reserved', sendApiKey: true, apiKeyHeader: 'Connection', apiKey: 'word' });
   await insertApi(forms.idir.formId, 'https://idir.example.test/lookup');
   await insertApi(forms.inactive.formId, 'https://inactive.example.test/lookup');
 
@@ -195,6 +198,24 @@ describe('GET /proxy/external', () => {
 
     expect(response.status).toBe(200);
     expect(externalGet).toHaveBeenCalledWith('https://pub.example.test/lookup/items?page=1');
+  });
+
+  it('sends the API key in the configured header', async () => {
+    const headers = await headersFor({ formId: forms.pub.formId });
+
+    const response = await callExternal(headers.body[HEADER], 'keyed');
+
+    expect(response.status).toBe(200);
+    expect(axios.create).toHaveBeenLastCalledWith({ headers: { 'X-API-KEY': 'word' } });
+  });
+
+  it('rejects an API with a reserved header name', async () => {
+    const headers = await headersFor({ formId: forms.pub.formId });
+
+    const response = await callExternal(headers.body[HEADER], 'reserved');
+
+    expect(response.status).toBe(400);
+    expect(externalGet).not.toHaveBeenCalled();
   });
 
   it.each(['../items', '..%2fitems'])('rejects the path %p', async (path) => {

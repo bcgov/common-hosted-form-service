@@ -114,7 +114,7 @@ describe('POST /forms/:formId/externalAPIs', () => {
       endpointUrl,
       id,
       formId: forms.other.formId,
-      code: 'APPROVED',
+      code: 'PENDING',
       allowSendUserToken: true,
       createdBy: 'someone',
       createdAt: '2020-01-01T00:00:00.000Z',
@@ -140,6 +140,15 @@ describe('POST /forms/:formId/externalAPIs', () => {
     expect(await apisOf(forms.other)).toEqual([]);
   });
 
+  it.each(['apiKeyHeader', 'userTokenHeader'])('refuses a reserved %s', async (field) => {
+    const body = { ...settings, endpointUrl: `${baseUrl}/items`, sendUserToken: true, userTokenHeader: 'Authorization', [field]: 'Connection' };
+
+    const response = await create(forms.own, body);
+
+    expect(response.status).toBe(422);
+    expect(await apisOf(forms.own)).toEqual([]);
+  });
+
   it.each([undefined, 42, 'ftp://api.example.com', 'https://', 'https://%', 'https://user:word@api.example.com/items'])('refuses the endpointUrl %p', async (endpointUrl) => {
     const response = await create(forms.own, { ...settings, endpointUrl });
 
@@ -159,6 +168,15 @@ describe('PUT /forms/:formId/externalAPIs/:externalAPIId', () => {
     expect(response.body).toMatchObject({ id: named.id, formId: forms.own.formId, name: 'renamed' });
     expect(await readApi(named.id)).toMatchObject({ formId: forms.own.formId, name: 'renamed', code: 'APPROVED', createdBy: TAG, updatedBy: owner.usernameIdp });
     expect(await readApi(other.id)).toEqual(other);
+  });
+
+  it('refuses a reserved header name and changes nothing', async () => {
+    const api = await insertApi(forms.own, { code: 'APPROVED' });
+
+    const response = await update(forms.own, api.id, { ...api, sendApiKey: true, apiKeyHeader: 'Connection', apiKey: 'word' });
+
+    expect(response.status).toBe(422);
+    expect(await readApi(api.id)).toEqual(api);
   });
 
   it.each([

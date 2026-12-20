@@ -122,6 +122,19 @@ describe('validateExternalAPI', () => {
     expect(() => service.validateExternalAPI(undefined)).toThrow();
   });
 
+  it.each(['apiKeyHeader', 'userTokenHeader'])('refuses a reserved or invalid %s', (field) => {
+    for (const name of ['Connection', 'X-CHEFS-FORM-FORMID', 'X API KEY']) {
+      expect(() => service.validateExternalAPI({ ...validData, [field]: name })).toThrow(
+        expect.objectContaining({ status: 422, message: expect.stringContaining(`'${field}' must be a valid header name`) })
+      );
+    }
+  });
+
+  it('ignores the header names that are not used', () => {
+    const unused = { sendApiKey: false, apiKeyHeader: 'Connection', sendUserToken: false, userTokenHeader: 'Connection' };
+    expect(() => service.validateExternalAPI({ ...validData, ...unused })).not.toThrow();
+  });
+
   it.each(['https://api.example.com', 'https://api.example.com:8443/v1/items?page=1', 'http://service.example/items'])('accepts endpointUrl %p', (endpointUrl) => {
     expect(() => service.validateExternalAPI({ ...validData, endpointUrl })).not.toThrow();
   });
@@ -229,7 +242,7 @@ describe('createExternalAPI', () => {
     jest.spyOn(service, '_approveKnownUrl').mockResolvedValue();
     const formId = uuid.v4();
 
-    await service.createExternalAPI(formId, { ...validData, code: ExternalAPIStatuses.APPROVED, allowSendUserToken: true, createdBy: 'someone', updatedBy: 'someone' }, user);
+    await service.createExternalAPI(formId, { ...validData, code: ExternalAPIStatuses.PENDING, allowSendUserToken: true, createdBy: 'someone', updatedBy: 'someone' }, user);
 
     const record = {
       id: expect.any(String),

@@ -381,11 +381,45 @@ const isUrlWithin = (baseUrl, url) => {
   return `${target.pathname}/`.startsWith(basePath);
 };
 
+// Header names used by the connection, a proxy or CHEFS. An underscore counts as a hyphen.
+const RESERVED_HEADERS = new Set([
+  'connection',
+  'content-length',
+  'expect',
+  'forwarded',
+  'host',
+  'keep-alive',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'via',
+  'x-form-metadata',
+]);
+const RESERVED_HEADER_PREFIXES = ['x-chefs-', 'x-forwarded-'];
+const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
+
+/**
+ * @function isCustomHeaderName
+ * Checks that a header name is valid and not reserved. Spaces around the name
+ * are ignored, as they are when a request is sent.
+ * @param {string} name The header name
+ * @returns {boolean} true if a form's settings can use the name
+ */
+const isCustomHeaderName = (name) => {
+  if (typeof name !== 'string' || !HEADER_NAME.test(name.trim())) return false;
+  const key = name.trim().toLowerCase().replaceAll('_', '-');
+  return !RESERVED_HEADERS.has(key) && !RESERVED_HEADER_PREFIXES.some((prefix) => key.startsWith(prefix));
+};
+
 module.exports = {
   chefsTemplate,
   falsey,
   findFileIds,
   getBaseUrl,
+  isCustomHeaderName,
   isUrlWithin,
   setupMount,
   queryUtils,
