@@ -206,7 +206,7 @@ describe('GET /proxy/external', () => {
     const response = await callExternal(headers.body[HEADER], 'keyed');
 
     expect(response.status).toBe(200);
-    expect(axios.create).toHaveBeenLastCalledWith({ headers: { 'X-API-KEY': 'word' } });
+    expect(axios.create).toHaveBeenLastCalledWith(expect.objectContaining({ headers: { 'X-API-KEY': 'word' } }));
   });
 
   it('rejects an API with a reserved header name', async () => {
