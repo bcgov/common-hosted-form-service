@@ -210,14 +210,6 @@ module.exports = {
       next(error);
     }
   },
-  setFormUsers: async (req, res, next) => {
-    try {
-      const response = await service.setFormUsers(req.query.formId, req.query.userId, req.body, req.currentUser);
-      res.status(200).json(response);
-    } catch (error) {
-      next(error);
-    }
-  },
   removeMultiUsers: async (req, res, next) => {
     try {
       const response = await service.removeMultiUsers(req.query.formId, req.body);

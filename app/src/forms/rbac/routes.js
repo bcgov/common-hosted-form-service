@@ -30,7 +30,7 @@ routes.get('/forms', hasFormPermissions([P.TEAM_READ]), async (req, res, next) =
 });
 
 routes.put('/forms', hasFormPermissions([P.TEAM_UPDATE]), hasFormRoles([R.OWNER, R.TEAM_MANAGER]), hasRoleModifyPermissions, async (req, res, next) => {
-  await controller.setFormUsers(req, res, next);
+  await controller.setUserForms(req, res, next);
 });
 
 routes.get('/submissions', hasSubmissionPermissions([P.SUBMISSION_READ]), async (req, res, next) => {

@@ -1,7 +1,7 @@
 const service = require('../../../../src/forms/rbac/service');
 const authService = require('../../../../src/forms/auth/service');
 const tenantService = require('../../../../src/components/tenantService');
-const { FormMigrationLog, FormSubmission, FormSubmissionUser, UserFormAccess, UserSubmissions } = require('../../../../src/forms/common/models');
+const { FormMigrationLog, FormRoleUser, FormSubmission, FormSubmissionUser, UserFormAccess, UserSubmissions } = require('../../../../src/forms/common/models');
 
 jest.mock('~/forms/common/models');
 
@@ -268,6 +268,44 @@ describe('getSubmissionUsers', () => {
     expect(builder.withGraphFetched).toBeCalledWith('user(selectProfile)');
     expect(builder.modify).toBeCalledWith('filterFormSubmissionId', 's');
     expect(builder.modify).toBeCalledWith('filterUserId', 'u');
+  });
+});
+
+describe('setUserForms', () => {
+  const currentUser = { usernameIdp: 'me@idir' };
+  const owner = { formId: 'f', userId: 'u', role: 'owner' };
+  const trx = { commit: jest.fn(), rollback: jest.fn() };
+  let owners;
+  let rows;
+
+  beforeEach(() => {
+    trx.commit.mockReset();
+    trx.rollback.mockReset();
+    owners = [owner];
+    rows = { delete: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), insert: jest.fn().mockResolvedValue([]), then: jest.fn((done) => done(owners)) };
+    FormRoleUser.startTransaction = jest.fn().mockResolvedValue(trx);
+    FormRoleUser.query = jest.fn().mockReturnValue(rows);
+    jest.spyOn(service, 'getUserForms').mockResolvedValue(['forms']);
+  });
+
+  it.each(['u', 'U'])('should keep the only owner for the user id %s', async (userId) => {
+    await expect(service.setUserForms(userId, 'f', [{ ...owner, userId, role: 'team_manager' }], currentUser)).rejects.toMatchObject({ status: 400 });
+
+    expect(FormRoleUser.startTransaction).not.toBeCalled();
+  });
+
+  it.each([
+    ['the only owner who stays an owner', [owner], [owner]],
+    ['one of two owners', [owner, { ...owner, userId: 'other' }], []],
+    ['a user who is not the owner', [{ ...owner, userId: 'other' }], []],
+  ])('should change the roles of %s', async (_name, current, roles) => {
+    owners = current;
+
+    expect(await service.setUserForms('u', 'f', roles, currentUser)).toEqual(['forms']);
+
+    expect(rows.delete).toBeCalledTimes(1);
+    expect(rows.insert).toBeCalledTimes(roles.length ? 1 : 0);
+    expect(trx.commit).toBeCalledTimes(1);
   });
 });
 

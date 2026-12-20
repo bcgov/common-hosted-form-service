@@ -41,13 +41,15 @@ beforeAll(async () => {
   await removeRows(knex, PREFIX);
 
   users = {};
-  for (const key of ['owner', 'manager', 'designer', 'member']) {
+  for (const key of ['owner', 'manager', 'designer', 'member', 'admin']) {
     users[key] = await insertUser(knex, TAG, key);
     tokens[key] = users[key].payload;
   }
+  tokens.admin.client_roles = ['admin'];
 
   const app = express();
   app.use(express.json());
+  app.use('/admin', require('../../../src/forms/admin/routes'));
   app.use('/rbac', require('../../../src/forms/rbac/routes'));
   app.use(errorHandler);
   appRequest = request(app);
@@ -97,10 +99,35 @@ describe.each(['/rbac/forms', '/rbac/users'])('PUT %s', (path) => {
     expect(await rolesOf(users[key])).toEqual(before);
   });
 
+  it('keeps the only owner', async () => {
+    const response = await putRoles(path, 'owner', users.owner, ['submission_reviewer']);
+
+    expect(response.status).toBe(400);
+    expect(await rolesOf(users.owner)).toEqual(['owner']);
+  });
+
+  it('lets one of two owners change their roles', async () => {
+    await addRoles(users.member, ['owner']);
+
+    const response = await putRoles(path, 'owner', users.owner, ['submission_reviewer']);
+
+    expect(response.status).toBe(200);
+    expect(await rolesOf(users.owner)).toEqual(['submission_reviewer']);
+  });
+
   it('needs a user id', async () => {
     const response = await putRoles(path, 'owner', { id: undefined }, []);
 
     expect(response.status).toBe(400);
     expect(await rolesOf(users.owner)).toEqual(['owner']);
+  });
+});
+
+describe('PUT /admin/forms/:formId/addUser', () => {
+  it('lets an administrator change the only owner', async () => {
+    const response = await putRoles(`/admin/forms/${form.formId}/addUser`, 'admin', users.owner, ['submission_reviewer']);
+
+    expect(response.status).toBe(200);
+    expect(await rolesOf(users.owner)).toEqual(['submission_reviewer']);
   });
 });

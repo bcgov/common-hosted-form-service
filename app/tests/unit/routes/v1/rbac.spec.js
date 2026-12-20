@@ -236,7 +236,7 @@ describe(`${basePath}/forms`, () => {
   describe('PUT', () => {
     it('should return 200', async () => {
       // mock a success return value...
-      service.setFormUsers = jest.fn().mockReturnValue([]);
+      service.setUserForms = jest.fn().mockReturnValue([]);
 
       const response = await appRequest.put(path);
 
@@ -246,7 +246,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 401', async () => {
       // mock an authentication/permission issue...
-      service.setFormUsers = jest.fn(() => {
+      service.setUserForms = jest.fn(() => {
         throw new Problem(401);
       });
 
@@ -258,7 +258,7 @@ describe(`${basePath}/forms`, () => {
 
     it('should handle 500', async () => {
       // mock an unexpected error...
-      service.setFormUsers = jest.fn(() => {
+      service.setUserForms = jest.fn(() => {
         throw new Error();
       });
 

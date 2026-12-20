@@ -346,7 +346,12 @@ const service = {
     }
 
     // If trying to remove the only owner
-    if (userRoles.length === 1 && userRoles.some((ur) => ur.role === Roles.OWNER) && userRoles.some((ur) => ur.userId === userId) && !data.some((d) => d.role === Roles.OWNER)) {
+    if (
+      userRoles.length === 1 &&
+      userRoles.some((ur) => ur.role === Roles.OWNER) &&
+      userRoles.some((ur) => ur.userId === userId.toLowerCase()) &&
+      !data.some((d) => d.role === Roles.OWNER)
+    ) {
       throw new Problem(400, { detail: "Can't remove the only owner." });
     }
 

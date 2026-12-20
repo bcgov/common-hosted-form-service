@@ -159,13 +159,13 @@ describe(`${basePath}/forms`, () => {
   });
 
   it('should have correct middleware for PUT', async () => {
-    controller.setFormUsers = jest.fn((_req, res) => {
+    controller.setUserForms = jest.fn((_req, res) => {
       res.sendStatus(200);
     });
 
     await appRequest.put(path);
 
-    expect(controller.setFormUsers).toBeCalledTimes(1);
+    expect(controller.setUserForms).toBeCalledTimes(1);
     expect(hasFormPermissionsMock).toBeCalledTimes(1);
     expect(hasFormRolesMock).toBeCalledTimes(1);
     expect(hasSubmissionPermissionsMock).toBeCalledTimes(0);
