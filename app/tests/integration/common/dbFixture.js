@@ -65,8 +65,10 @@ const insertSubmission = async (knex, tag, versionId, { data = {}, ...columns } 
 };
 
 // Verified token payloads, shaped for the real token maps.
+const idirPayload = (idp) => (user) => ({ identity_provider: idp, idir_user_guid: user.guid, idir_username: user.username, name: user.username, email: user.email });
 const TOKEN_PAYLOADS = {
-  idir: (user) => ({ identity_provider: 'idir', idir_user_guid: user.guid, idir_username: user.username, name: user.username, email: user.email }),
+  idir: idirPayload('idir'),
+  azureidir: idirPayload('azureidir'),
   'bceid-basic': (user) => ({ identity_provider: 'bceidbasic', bceid_user_guid: user.guid, bceid_username: user.username, name: user.username, email: user.email }),
 };
 

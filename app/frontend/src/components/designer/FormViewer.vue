@@ -27,7 +27,7 @@ import {
 import { tryDrain } from '~/offline/offlineQueueManager';
 import { useOnlineStatus } from '~/offline/useOnlineStatus';
 import templateExtensions from '~/plugins/templateExtensions';
-import { fileService, formService, rbacService } from '~/services';
+import { fileService, formService, rbacService, userService } from '~/services';
 import {
   PROXY_DATA_HEADER,
   PROXY_HEADERS_REFRESH_MS,
@@ -199,6 +199,9 @@ const viewerOptions = computed(() => {
         deleteFile: deleteFile,
         getFile: getFile,
         uploadFile: uploadFile,
+      },
+      idirusers: {
+        searchUsers: userService.searchIdirUsers,
       },
       map: {
         allowExistingFeatureChanges: properties.isDuplicate,

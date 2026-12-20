@@ -32,6 +32,21 @@ describe('users', () => {
   });
 });
 
+describe('IDIR users', () => {
+  it('calls get on the idir users endpoint with the search terms', async () => {
+    const users = { data: [{ firstName: 'Jane' }] };
+    mockAxios.onGet('/cs/css/idir/users').reply(200, users);
+    const params = new URLSearchParams({ lastName: 'Li' });
+
+    const { searchIdirUsers } = userService;
+    const result = await searchIdirUsers(params);
+
+    expect(result.data).toEqual(users);
+    expect(mockAxios.history.get).toHaveLength(1);
+    expect(mockAxios.history.get[0].params).toBe(params);
+  });
+});
+
 describe('user preferences', () => {
   const endpoint = `${ApiRoutes.USERS}/preferences/forms/${zeroUuid}`;
 

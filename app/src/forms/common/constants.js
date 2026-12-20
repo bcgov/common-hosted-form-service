@@ -57,6 +57,8 @@ module.exports = Object.freeze({
   TenantRoles: {
     FORM_ADMIN: 'form_admin',
   },
+  // Identity provider codes of IDIR logins.
+  IdirCodes: Object.freeze(['idir', 'azureidir']),
   Regex: {
     CONFIRMATION_ID: '^[0-9A-Fa-f]{8}$',
     // Ministry constants are in the Frontend, they are 2 to 5 Capital chars

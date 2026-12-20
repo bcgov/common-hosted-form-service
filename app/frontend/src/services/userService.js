@@ -23,6 +23,16 @@ export default {
   },
 
   /**
+   * @function searchIdirUsers
+   * Search IDIR users by email, firstName, lastName or guid
+   * @param {Object|URLSearchParams} params The search terms
+   * @returns {Promise} An axios response
+   */
+  searchIdirUsers(params) {
+    return appAxios().get(ApiRoutes.IDIR_USERS, { params });
+  },
+
+  /**
    * @function getUserFormPreferences
    * Get the preferences for a the current user for a specific form
    * @param {String} formId The form

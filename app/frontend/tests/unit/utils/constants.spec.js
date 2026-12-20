@@ -10,6 +10,7 @@ describe('Constants', () => {
       FEATURES: '/features',
       FILES: '/files',
       FORMS: '/forms',
+      IDIR_USERS: '/cs/css/idir/users',
       RBAC: '/rbac',
       ROLES: '/roles',
       SUBMISSION: '/submissions',

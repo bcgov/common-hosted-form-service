@@ -4791,37 +4791,41 @@ paths:
                 $ref: '#/components/schemas/Error'
   /cs/css/idir/users:
     get:
-      summary: List all idir users
+      summary: Search IDIR users
+      description: Requires an IDIR login and at least one search term. Each term has at least 2 characters.
       operationId: queryIdirUsers
       tags:
         - Common Services
       security:
         - BearerAuth: []
-          OpenID:
-            - admin
+          OpenID: []
       parameters:
         - in: query
           name: firstName
           schema:
             type: string
+            minLength: 2
           description: filter by first name
           example: Jane
         - in: query
           name: lastName
           schema:
             type: string
+            minLength: 2
           description: filter by last name
           example: Smith
         - in: query
           name: email
           schema:
             type: string
+            minLength: 2
           description: filter by email
           example: jane.smith@example.com
         - in: query
           name: guid
           schema:
             type: string
+            minLength: 2
           description: filter by GUID
           example: ao9rsqw60nvf24pemkdik5e3fmo2kb6l
       responses:
@@ -4835,6 +4839,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         default:

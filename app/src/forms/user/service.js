@@ -1,9 +1,8 @@
 const Problem = require('api-problem');
 const uuid = require('uuid');
 const { User, UserFormPreferences, Label, UserLoginHistory } = require('../common/models');
+const { IdirCodes } = require('../common/constants');
 const idpService = require('../../components/idpService');
-
-const IDIR_CODES = ['idir', 'azureidir'];
 
 // User search terms. IDIR users can search by any term, and by part of an email
 // or username. Other users search by whole email or username.
@@ -44,7 +43,7 @@ const service = {
       throw new Problem(422, { detail: `A search term of at least ${MIN_TERM_LENGTH} characters is required.` });
     }
 
-    const exactOnly = !IDIR_CODES.includes(currentUser?.idp);
+    const exactOnly = !IdirCodes.includes(currentUser?.idp);
     if (exactOnly && terms.some((key) => IDIR_TERMS.includes(key))) {
       throw new Problem(422, { detail: 'Search by an exact email or username.' });
     }
@@ -83,14 +82,14 @@ const service = {
     const cutoff = new Date();
     cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
 
-    const hasIdirLogin = UserLoginHistory.query().select(1).whereColumn('user_login_history.userId', 'users.id').whereIn('user_login_history.idpCode', IDIR_CODES);
+    const hasIdirLogin = UserLoginHistory.query().select(1).whereColumn('user_login_history.userId', 'users.id').whereIn('user_login_history.idpCode', IdirCodes);
 
     const hasRecentIdirLogin = hasIdirLogin.clone().where('user_login_history.lastLoginAt', '>=', cutoff.toISOString());
 
     return User.query()
       .alias('users')
       .patch({ stale: true, updatedBy: 'stale-user-cronjob' })
-      .whereIn('users.idpCode', IDIR_CODES)
+      .whereIn('users.idpCode', IdirCodes)
       .where('users.stale', false)
       .whereExists(hasIdirLogin)
       .whereNotExists(hasRecentIdirLogin);

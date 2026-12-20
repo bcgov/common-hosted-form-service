@@ -140,6 +140,11 @@ const designerOptions = computed(() => {
     language: locale.value ? locale.value : 'en',
     i18n: formioIl8next,
     templates: templateExtensions,
+    componentOptions: {
+      idirusers: {
+        searchUsers: userService.searchIdirUsers,
+      },
+    },
     evalContext: {
       token: tokenParsed.value,
       user: user.value,

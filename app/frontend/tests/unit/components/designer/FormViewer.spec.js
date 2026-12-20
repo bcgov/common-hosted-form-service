@@ -10,7 +10,12 @@ import { nextTick, ref } from 'vue';
 import FormViewer from '~/components/designer/FormViewer.vue';
 import FormViewerActions from '~/components/designer/FormViewerActions.vue';
 import templateExtensions from '~/plugins/templateExtensions';
-import { fileService, formService, rbacService } from '~/services';
+import {
+  fileService,
+  formService,
+  rbacService,
+  userService,
+} from '~/services';
 import { PROXY_HEADERS_REFRESH_MS } from '~/services/formService';
 import {
   offlineQueue as mockOfflineQueue,
@@ -403,6 +408,9 @@ describe('FormViewer.vue', () => {
           deleteFile: wrapper.vm.deleteFile,
           getFile: wrapper.vm.getFile,
           uploadFile: wrapper.vm.uploadFile,
+        },
+        idirusers: {
+          searchUsers: userService.searchIdirUsers,
         },
       },
       evalContext: {

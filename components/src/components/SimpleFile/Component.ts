@@ -84,7 +84,9 @@ export default class Component extends ParentComponent {
     if (this.options?.componentOptions) {
       // componentOptions are passed in from the viewer, basically runtime configuration
       const opts = this.options.componentOptions[ID];
-      this.component.options = { ...this.component.options, ...opts };
+      if (opts) {
+        this.component.options = { ...this.component.options, ...opts };
+      }
       // the config.uploads object will say what size our server can handle and what path to use.
       if (opts?.config?.uploads) {
         const cfg = opts.config;
