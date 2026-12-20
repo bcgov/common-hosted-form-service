@@ -20,6 +20,7 @@ const PREFIX = 'it-submissionSharing-';
 const TAG = newTag(PREFIX);
 const SUBMITTER_PERMISSIONS = ['submission_create', 'submission_delete', 'submission_read', 'submission_update'];
 const SHARED = ['submission_read', 'submission_update'];
+const BAD_DATA = 'Sorry... the database does not like the data you provided :(';
 
 let knex;
 let appRequest;
@@ -185,18 +186,18 @@ describe('PUT /rbac/submissions', () => {
   });
 
   it.each([
-    ['no body', () => ({ userId: users.friend.id }), undefined],
-    ['no user', () => ({}), { permissions: SHARED }],
-    ['a user id that is not a uuid', () => ({ userId: 'nope' }), { permissions: SHARED }],
-    ['a repeated user id', () => ({ userId: [users.friend.id, users.member.id] }), { permissions: SHARED }],
-    ['a user that does not exist', () => ({ userId: uuid.v4() }), { permissions: SHARED }],
-  ])('refuses %s', async (_name, query, body) => {
+    ['no body', () => ({ userId: users.friend.id }), undefined, 'permissions must be a list of submission_read, submission_update.'],
+    ['no user', () => ({}), { permissions: SHARED }, 'A valid userId is required.'],
+    ['a user id that is not a uuid', () => ({ userId: 'nope' }), { permissions: SHARED }, BAD_DATA],
+    ['a repeated user id', () => ({ userId: [users.friend.id, users.member.id] }), { permissions: SHARED }, BAD_DATA],
+    ['a user that does not exist', () => ({ userId: uuid.v4() }), { permissions: SHARED }, 'Constraint Violation Error'],
+  ])('refuses %s', async (_name, query, body, detail) => {
     const id = await newDraft(forms.open);
 
     const response = await put({ formSubmissionId: id, ...query() }, body);
 
     expect(response.status).toBe(422);
-    expect(response.body.detail).not.toMatch(/insert|select/i);
+    expect(response.body.detail).toBe(detail);
     expect(await knex('form_submission_user').where('formSubmissionId', id)).toHaveLength(SUBMITTER_PERMISSIONS.length);
     expectNoEmail();
   });
@@ -321,6 +322,28 @@ describe('PUT /rbac/submissions', () => {
       expect(await permissionsOf(id, users.member)).toEqual(SHARED);
       expect(await permissionsOf(id, users.twin)).toEqual([]);
     });
+  });
+});
+
+describe('GET /rbac/form/user', () => {
+  it('matches any user with the email to the tenant groups', async () => {
+    cstar.onGet(/\/shared-service-roles$/).reply(200, { data: { groups: [] } });
+    cstar.onGet(/\/tenants\/[^/]+\/users$/).reply(200, { data: { users: [{ ssoUser: { ssoUserId: users.twin.guid } }] } });
+    const isMember = (query) => auth(appRequest.get('/rbac/form/user').query({ formId: forms.tenant.formId, ...query }), 'submitter');
+
+    const responses = [
+      await isMember({ email: users.member.email.toUpperCase() }),
+      await isMember({ userId: users.twin.id }),
+      await isMember({ email: users.friend.email }),
+      await isMember({ userId: users.member.id }),
+    ];
+
+    expect(responses.map((response) => [response.status, response.body])).toEqual([
+      [200, true],
+      [200, true],
+      [200, false],
+      [200, false],
+    ]);
   });
 });
 

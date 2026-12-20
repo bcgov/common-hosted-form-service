@@ -359,6 +359,45 @@ describe('ManageSubmissionUsers.vue', () => {
     );
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'addUser checks the user by id when sharing is limited to the team (%s)',
+    async (isMember, saves) => {
+      const pinia = createTestingPinia({ stubActions: false });
+      setActivePinia(pinia);
+      useFormStore(pinia).form = {
+        name: 'myForm',
+        enableTeamMemberDraftShare: true,
+      };
+      const addNotificationSpy = vi
+        .spyOn(useNotificationStore(pinia), 'addNotification')
+        .mockImplementation(() => {});
+      const isAssignedSpy = vi
+        .spyOn(rbacService, 'isUserAssignedToFormTeams')
+        .mockResolvedValue({ data: isMember });
+      const wrapper = shallowMount(ManageSubmissionUsers, {
+        props: {
+          isDraft: true,
+          submissionId: SUBMISSION_ID,
+          formId: '123',
+        },
+        global: {
+          plugins: [router, pinia],
+        },
+      });
+
+      wrapper.vm.userSearchSelection = { id: 1, email: null };
+      await wrapper.vm.addUser();
+
+      expect(isAssignedSpy).toHaveBeenCalledWith({ formId: '123', userId: 1 });
+      expect(setSubmissionUserPermissionsSpy).toHaveBeenCalledTimes(saves);
+      expect(addNotificationSpy).toHaveBeenCalledTimes(1);
+      isAssignedSpy.mockRestore();
+    }
+  );
+
   it('modifyPermissions will give a success message depending on permissions length', async () => {
     const pinia = createTestingPinia({ stubActions: false });
     const notificationStore = useNotificationStore(pinia);

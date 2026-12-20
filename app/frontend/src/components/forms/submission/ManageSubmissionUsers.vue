@@ -139,8 +139,7 @@ async function addUser() {
     if (form.value.enableTeamMemberDraftShare) {
       const formUsersResponse = await rbacService.isUserAssignedToFormTeams({
         formId: properties.formId,
-        email: userSearchSelection.value.email,
-        roles: '*',
+        userId: userSearchSelection.value.id,
       });
       if (formUsersResponse && !formUsersResponse.data) {
         notificationStore.addNotification({

@@ -286,10 +286,12 @@ module.exports = {
   },
   isUserPartOfFormTeams: async (req, res, next) => {
     try {
-      const { formId } = req.query;
-      const email = typeof req.query.email === 'string' ? req.query.email : undefined;
+      const { formId, userId, email } = req.query;
+      let target;
+      if (uuid.validate(userId)) target = { id: userId };
+      else if (email && typeof email === 'string') target = { email };
 
-      const result = !!(formId && email) && (await service.isFormMember(req, formId, { email }));
+      const result = !!(formId && target) && (await service.isFormMember(req, formId, target));
       res.status(200).json(result);
     } catch (error) {
       next(error);

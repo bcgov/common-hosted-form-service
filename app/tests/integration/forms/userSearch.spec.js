@@ -130,11 +130,11 @@ describe('GET /users', () => {
     expect(response.body.detail).toBe('Could not retrieve BCeID users. Invalid options provided.');
   });
 
-  it('gives a general message for a value the database rejects', async () => {
+  it('refuses an email that is not valid text', async () => {
     const response = await get('/users', { idpCode: 'idir', email: 'a\0b@example.com' }, 'basic');
 
     expect(response.status).toBe(422);
-    expect(response.body.detail).not.toMatch(/select/i);
+    expect(response.body.detail).toBe('Sorry... the database does not like the data you provided :(');
   });
 
   it('compares the whole email', async () => {
@@ -221,11 +221,19 @@ describe('GET /rbac/form/user', () => {
     expect(response.body).toBe(true);
   });
 
+  it('is true for the id of a user with a role', async () => {
+    const response = await isMember({ userId: users.owner.id });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toBe(true);
+  });
+
   it.each([
+    ['the id of a user without a role', () => ({ userId: users.outsider.id })],
     ['part of an email', () => ({ email: users.owner.email.slice(0, -4) })],
     ['a user without a role', () => ({ email: users.outsider.email })],
     ['a user without a role and other filters', () => ({ email: users.outsider.email, idps: '*', roles: '*' })],
-    ['no email', () => ({})],
+    ['no user', () => ({})],
   ])('is false for %s', async (_name, query) => {
     const response = await isMember(query());
 

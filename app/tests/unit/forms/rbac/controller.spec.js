@@ -337,8 +337,23 @@ describe('controller.isUserPartOfFormTeams', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('responds with false for a repeated email', async () => {
-    req.query = { formId: req.query.formId, email: ['a@example.com', 'b@example.com'], idps: '*', roles: 'owner' };
+  it('checks the user id before the email', async () => {
+    const userId = 'abcdefab-1111-4111-8111-222222222222';
+    service.isFormMember.mockResolvedValue(true);
+    req.query = { ...req.query, userId };
+
+    await controller.isUserPartOfFormTeams(req, res, next);
+
+    expect(service.isFormMember).toHaveBeenCalledWith(req, req.query.formId, { id: userId });
+    expect(res.json).toHaveBeenCalledWith(true);
+  });
+
+  it.each([
+    ['a repeated email', { email: ['a@example.com', 'b@example.com'] }],
+    ['a repeated user id', { userId: ['abcdefab-1111-4111-8111-222222222222'] }],
+    ['a user id that is not a uuid', { userId: 'nope' }],
+  ])('responds with false for %s', async (_name, query) => {
+    req.query = { formId: req.query.formId, ...query };
 
     await controller.isUserPartOfFormTeams(req, res, next);
 
@@ -346,15 +361,18 @@ describe('controller.isUserPartOfFormTeams', () => {
     expect(res.json).toHaveBeenCalledWith(false);
   });
 
-  it('responds with false when formId or email is missing', async () => {
-    req.query = { roles: '*' };
+  it.each([{ roles: '*' }, { email: 'test@gg.com' }, { formId: '3d338420-b272-4b4b-8b08-756ed5b1576c' }])(
+    'responds with false when the form or user is missing from %j',
+    async (query) => {
+      req.query = query;
 
-    await controller.isUserPartOfFormTeams(req, res, next);
+      await controller.isUserPartOfFormTeams(req, res, next);
 
-    expect(service.isFormMember).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(false);
-  });
+      expect(service.isFormMember).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(false);
+    }
+  );
 
   it('calls next with error on service failure', async () => {
     const error = new Error('Oops');
