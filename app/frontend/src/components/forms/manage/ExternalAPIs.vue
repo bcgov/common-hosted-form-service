@@ -7,6 +7,7 @@ import { useFormStore } from '~/store/form';
 import { formService } from '~/services';
 import { useNotificationStore } from '~/store/notification';
 import { NotificationTypes } from '~/utils/constants';
+import { withRefusalReason } from '~/utils/errorUtils';
 import BaseDialog from '~/components/base/BaseDialog.vue';
 
 const { locale, t } = useI18n({ useScope: 'global' });
@@ -209,7 +210,7 @@ async function saveItem() {
         ? 'trans.externalAPI.editError'
         : 'trans.externalAPI.createError';
       notificationStore.addNotification({
-        text: t(msg),
+        text: withRefusalReason(t(msg), e),
         consoleError: t(msg, {
           error: e.message,
         }),

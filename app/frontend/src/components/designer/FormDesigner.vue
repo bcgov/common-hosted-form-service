@@ -100,7 +100,10 @@ onMounted(async () => {
   // load up headers for any External API calls
   // from components (component makes calls during design phase).
   sessionStorage.removeItem(PROXY_DATA_HEADER);
-  proxyHeadersTimer = setInterval(setProxyHeaders, PROXY_HEADERS_REFRESH_MS);
+  proxyHeadersTimer = setInterval(
+    () => setProxyHeaders({ isRefresh: true }),
+    PROXY_HEADERS_REFRESH_MS
+  );
   await setProxyHeaders();
   if (properties.formId) {
     await formStore.fetchForm(properties.formId);
@@ -498,7 +501,7 @@ async function schemaUpdateExistingDraft() {
   });
 }
 // ----------------------------------------------------------------------------------/ Saving the Schema
-async function setProxyHeaders() {
+async function setProxyHeaders({ isRefresh = false } = {}) {
   try {
     let response = await formService.getProxyHeaders({
       formId: properties.formId,
@@ -509,6 +512,8 @@ async function setProxyHeaders() {
     // error checking for response
     sessionStorage.setItem(PROXY_DATA_HEADER, response.data[PROXY_DATA_HEADER]);
   } catch (error) {
+    // Only the first request reports a failure.
+    if (isRefresh) return;
     notificationStore.addNotification({
       text: 'Failed to set proxy headers',
       consoleError: error,

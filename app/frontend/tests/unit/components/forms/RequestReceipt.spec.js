@@ -201,4 +201,24 @@ describe('RequestReceipt.vue', () => {
       text: 'trans.requestReceipt.sendingEmailErrMsg',
     });
   });
+
+  it('requestReceipt should show why a receipt was refused', async () => {
+    vi.spyOn(formService, 'requestReceiptEmail').mockRejectedValue({
+      response: { status: 429, data: { detail: 'Reason.' } },
+    });
+    const wrapper = mount(RequestReceipt, {
+      props: { submissionId, email, formId },
+      global: { plugins: [pinia], stubs: STUBS },
+    });
+    wrapper.vm.forms = { validate: vi.fn().mockResolvedValue({ valid: true }) };
+    await flushPromises();
+
+    await wrapper.vm.requestReceipt();
+
+    expect(addNotificationSpy).toBeCalledWith(
+      expect.objectContaining({
+        text: 'trans.requestReceipt.sendingEmailErrMsg Reason.',
+      })
+    );
+  });
 });

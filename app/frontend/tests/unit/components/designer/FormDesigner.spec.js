@@ -421,6 +421,35 @@ describe('FormDesigner.vue', () => {
     }
   });
 
+  it('reports a failed getProxyHeaders when mounted but not on the interval', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      getProxyHeadersSpy.mockReset();
+      getProxyHeadersSpy.mockRejectedValue(new Error());
+      const wrapper = shallowMount(FormDesigner, {
+        props: {
+          formId: '123',
+          draftId: '123',
+        },
+        global: {
+          plugins: [pinia],
+          stubs: STUBS,
+        },
+      });
+      await flushPromises();
+      expect(addNotificationSpy).toBeCalledTimes(1);
+
+      vi.advanceTimersByTime(PROXY_HEADERS_REFRESH_MS);
+      await flushPromises();
+
+      expect(getProxyHeadersSpy).toBeCalledTimes(2);
+      expect(addNotificationSpy).toBeCalledTimes(1);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('onMounted, patch originalSchema should be a clone of the formSchema', async () => {
     const wrapper = shallowMount(FormDesigner, {
       props: {
