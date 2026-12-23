@@ -1,3 +1,5 @@
+const Problem = require('api-problem');
+
 const { FileStorage, FormSubmission, FormSubmissionStatus, SubmissionMetadata } = require('../common/models');
 const emailService = require('../email/emailService');
 const eventService = require('../event/eventService');
@@ -5,7 +7,7 @@ const fileService = require('../file/service');
 const { normalizeFileIds, planFileLinks } = require('../file/fileLink');
 const log = require('../../components/log')(module.filename);
 
-const { Statuses } = require('../common/constants');
+const { FORM_NOT_PUBLISHED, Statuses } = require('../common/constants');
 const { eventStreamService, SUBMISSION_EVENT_TYPES } = require('../../components/eventStreamService');
 const turnstileService = require('../form/turnstile/service');
 const turnstileAllowance = require('../form/turnstile/allowanceService');
@@ -30,8 +32,7 @@ const service = {
     return data.draft && statuses && statuses.length > 0 && (statuses[0].code === Statuses.SUBMITTED || statuses[0].code === Statuses.COMPLETED);
   },
 
-  _validateFinalization: async (submissionService, id, willSubmit, { currentUser, cookie, trx }) => {
-    const submissionData = await submissionService.read(id);
+  _validateFinalization: async (submissionData, willSubmit, { currentUser, cookie, trx }) => {
     validateFormSubmissionSchedule(submissionData.form);
     if (submissionData.submission?.draft || willSubmit) {
       const proof = await turnstileService.requireProof({ currentUser, headers: { cookie } }, submissionData.form, { preferUnspent: true });
@@ -140,8 +141,13 @@ const service = {
           return false;
         }
 
+        const submissionData = await submissionService.read(formSubmissionId);
+        if (submissionData.unpublishedDraft) {
+          throw new Problem(403, { detail: FORM_NOT_PUBLISHED });
+        }
+
         if (!data.draft) {
-          await service._validateFinalization(submissionService, formSubmissionId, becomesSubmitted(data, statuses), { currentUser, cookie, trx });
+          await service._validateFinalization(submissionData, becomesSubmitted(data, statuses), { currentUser, cookie, trx });
         }
 
         submissionReceived = await service._handleStatusChange(submissionService, formSubmissionId, data, statuses, currentUser, trx);

@@ -2,7 +2,7 @@ const { MockModel, MockTransaction } = require('../../../common/dbHelper');
 
 const uuid = require('uuid');
 
-const { EmailTypes, ScheduleType } = require('../../../../src/forms/common/constants');
+const { EmailTypes, FORM_NOT_PUBLISHED, ScheduleType } = require('../../../../src/forms/common/constants');
 const service = require('../../../../src/forms/form/service');
 
 jest.mock('../../../../src/forms/common/models/tables/formEmailTemplate', () => MockModel);
@@ -87,6 +87,7 @@ function resetModels() {
 
   // FormVersion model setup
   FormVersion.query = jest.fn().mockReturnThis();
+  FormVersion.select = jest.fn().mockReturnThis();
   FormVersion.where = jest.fn().mockReturnThis();
   FormVersion.modify = jest.fn().mockReturnThis();
   FormVersion.first = jest.fn().mockReturnThis();
@@ -2039,6 +2040,31 @@ describe('createSubmission', () => {
     expect(MockTransaction.commit).toBeCalledTimes(1);
   });
 
+  it.each([true, false])('rejects a new submission (draft: %s) when the form has no published version', async (draft) => {
+    expect.assertions(2);
+    FormVersion.first.mockResolvedValueOnce(undefined);
+    service.readForm = jest.fn().mockReturnValueOnce({ id: formId, identityProviders: [] });
+    service.readVersion = jest.fn().mockReturnValueOnce({ id: '123', formId: formId, schema: {} });
+
+    await expect(service.createSubmission('123', { draft, submission: { data: {} } }, currentUser)).rejects.toMatchObject({
+      status: 403,
+      detail: FORM_NOT_PUBLISHED,
+    });
+
+    expect(FormSubmission.startTransaction).not.toHaveBeenCalled();
+  });
+
+  it('accepts an offline replay when the form has since been unpublished', async () => {
+    FormVersion.first.mockResolvedValue(undefined);
+    service.readForm = jest.fn().mockReturnValueOnce(offlineReplayForm(null));
+    service.readSubmission = jest.fn().mockReturnValueOnce({});
+    service.readVersion = jest.fn().mockReturnValueOnce({ id: '123', formId: formId, schema: {} });
+
+    await service.createSubmission('123', { draft: false, submission: { data: {} }, queuedAt: pastQueuedAt() }, currentUser, dedupOptions);
+
+    expect(MockTransaction.commit).toBeCalledTimes(1);
+  });
+
   it('rejects an unparseable queuedAt with a 422 and does not commit', async () => {
     service.readForm = jest.fn().mockReturnValueOnce(offlineReplayForm({ enabled: true }));
     service.readVersion = jest.fn().mockReturnValueOnce({ id: '123', formId: formId, schema: {} });
@@ -2706,6 +2732,24 @@ describe('createMultiSubmission', () => {
     await expect(service.createMultiSubmission(formVersionId, data, { ...currentUser, public: false })).rejects.toMatchObject({
       status: 400,
       detail: 'Bulk upload is limited to 1000 rows per batch.',
+    });
+    expect(FormSubmission.startTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bulk upload when the form has no published version', async () => {
+    expect.assertions(2);
+    const formVersionId = uuid.v4();
+    FormVersion.first.mockResolvedValueOnce(undefined);
+    service.readVersion = jest.fn().mockResolvedValue({ id: formVersionId, formId });
+    service.readForm = jest.fn().mockResolvedValue({
+      identityProviders: [{ code: 'idir' }],
+      enableSubmitterDraft: true,
+      allowSubmitterToUploadFile: true,
+    });
+
+    await expect(service.createMultiSubmission(formVersionId, { submission: { data: [{}] }, draft: true }, { ...currentUser, public: false })).rejects.toMatchObject({
+      status: 403,
+      detail: FORM_NOT_PUBLISHED,
     });
     expect(FormSubmission.startTransaction).not.toHaveBeenCalled();
   });

@@ -907,6 +907,33 @@ describe('FormViewer.vue', () => {
     expect(addNotificationSpy).toBeCalledTimes(0);
   });
 
+  it('getFormData redirects when the draft form is unpublished', async () => {
+    const push = vi.fn();
+    useRouter.mockImplementationOnce(() => ({ push }));
+    getSubmissionSpy.mockImplementation(() => ({
+      data: {
+        submission: { submission: { data: {} }, draft: true },
+        form: { identityProviders: [{ code: IdentityMode.PUBLIC }] },
+        version: { id: '123', schema: { components: [] }, version: 1 },
+        unpublishedDraft: true,
+      },
+    }));
+
+    const wrapper = shallowMount(FormViewer, {
+      props: { submissionId: '123', displayTitle: true },
+      global: {
+        provide: { setWideLayout: vi.fn() },
+        plugins: [pinia],
+        stubs: STUBS,
+      },
+    });
+    await flushPromises();
+
+    expect(push).toBeCalledTimes(1);
+    expect(push).toBeCalledWith(expect.objectContaining({ name: 'Alert' }));
+    expect(wrapper.vm.formSchema).toEqual({});
+  });
+
   it('getFormData addsNotification if an error is thrown', async () => {
     const wrapper = shallowMount(FormViewer, {
       props: {

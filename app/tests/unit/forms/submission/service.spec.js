@@ -127,6 +127,38 @@ describe('_fetchSubmissionData', () => {
   });
 });
 
+describe('_isUnpublishedDraft', () => {
+  const formService = require('../../../../src/forms/form/service');
+  const mockLatestStatus = (status) => MockModel.query.mockReturnValueOnce({ modify: jest.fn().mockReturnThis(), first: jest.fn().mockResolvedValue(status) });
+
+  it('is true for a never-submitted draft on an unpublished form', async () => {
+    jest.spyOn(formService, 'isPublished').mockResolvedValue(false);
+    mockLatestStatus(undefined);
+
+    expect(await service._isUnpublishedDraft({ id: 'sub-1', draft: true }, 'form-1')).toBe(true);
+  });
+
+  it('is false for a submission being revised on an unpublished form', async () => {
+    jest.spyOn(formService, 'isPublished').mockResolvedValue(false);
+    mockLatestStatus({ code: 'REVISING' });
+
+    expect(await service._isUnpublishedDraft({ id: 'sub-1', draft: true }, 'form-1')).toBe(false);
+  });
+
+  it('is false for a draft on a published form', async () => {
+    jest.spyOn(formService, 'isPublished').mockResolvedValue(true);
+
+    expect(await service._isUnpublishedDraft({ id: 'sub-1', draft: true }, 'form-1')).toBe(false);
+  });
+
+  it('is false for a submitted submission, without checking the form', async () => {
+    const isPublished = jest.spyOn(formService, 'isPublished');
+
+    expect(await service._isUnpublishedDraft({ id: 'sub-1', draft: false }, 'form-1')).toBe(false);
+    expect(isPublished).not.toHaveBeenCalled();
+  });
+});
+
 describe('read', () => {
   it('should call the internal _fetchSubmissionData method', async () => {
     service._fetchSubmissionData = jest.fn().mockReturnValue({ a: 'b' });
