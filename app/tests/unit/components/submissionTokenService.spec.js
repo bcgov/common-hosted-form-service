@@ -1,8 +1,46 @@
+const defaultConfig = require('../../../config/default.json');
 const submissionTokenService = require('../../../src/components/submissionTokenService');
 
 const SUBMISSION_ID = 'b8f0c1d2-3456-4789-9abc-def012345678';
+const TTL_SETTING = 'server.submissionTokenTtlMinutes';
+
+// The service reads its settings when the module loads. An undefined ttl is a missing key.
+const loadWithTtl = (ttl) => {
+  let loaded;
+  jest.isolateModules(() => {
+    const realConfig = jest.requireActual('config');
+    jest.doMock('config', () => ({
+      has: (key) => (key === TTL_SETTING ? ttl !== undefined : realConfig.has(key)),
+      get: (key) => {
+        if (key !== TTL_SETTING) return realConfig.get(key);
+        if (ttl === undefined) throw new Error(`Configuration property "${TTL_SETTING}" is not defined`);
+        return ttl;
+      },
+    }));
+    loaded = require('../../../src/components/submissionTokenService');
+  });
+  return loaded;
+};
 
 describe('submissionTokenService', () => {
+  describe('server.submissionTokenTtlMinutes', () => {
+    afterEach(() => {
+      jest.dontMock('config');
+    });
+
+    test('a missing setting falls back to the value in default.json', () => {
+      expect(loadWithTtl(undefined).TTL_MS).toBe(Number(defaultConfig.server.submissionTokenTtlMinutes) * 60_000);
+    });
+
+    test('a configured value is used', () => {
+      expect(loadWithTtl('30').TTL_MS).toBe(30 * 60_000);
+    });
+
+    test.each(['0', '1441', '1.5', 'abc', ''])('an invalid value of "%s" stops the module loading', (ttl) => {
+      expect(() => loadWithTtl(ttl)).toThrow('must be an integer between 1 and 1440');
+    });
+  });
+
   describe('mint/verify round-trip', () => {
     test('a freshly minted token verifies for its submission id', () => {
       const token = submissionTokenService.mint(SUBMISSION_ID);
